@@ -57,7 +57,8 @@ erDiagram
         text descricao
         varchar unidade "indice, %, pessoas, R$"
         varchar categoria "educacao, demografia, economia"
-        boolean maior_melhor "orienta cores e rankings"
+        boolean maior_melhor "nulo = neutro (populacao, PIB); orienta cores e rankings"
+        varchar agregacao "MEDIA ou SOMA nos agregados regionais"
         smallint casas_decimais
         int fonte_id FK
     }
@@ -70,7 +71,7 @@ erDiagram
         varchar rede "TOTAL, PUBLICA, MUNICIPAL, ESTADUAL, FEDERAL, PRIVADA"
         numeric valor "nunca nulo: ausencia = sem linha"
         boolean estimado "valor interpolado ou derivado"
-        bigint execucao_id FK
+        bigint execucao_id FK "ultima execucao que inseriu ou alterou o valor"
         timestamptz atualizado_em
     }
     EXECUCAO_ETL {
@@ -84,6 +85,8 @@ erDiagram
         int linhas_lidas
         int linhas_inseridas
         int linhas_atualizadas
+        int linhas_inalteradas
+        int linhas_removidas "sumiram da fonte"
         int linhas_rejeitadas
         text mensagem_erro
     }
@@ -101,6 +104,7 @@ erDiagram
 | Tabela | Restrição / índice | Para quê |
 |---|---|---|
 | `fato_indicador` | `UNIQUE (municipio_id, indicador_id, ano, etapa, rede)` | chave natural do fato; é o alvo do *upsert* (`ON CONFLICT ... DO UPDATE`) que torna a ingestão idempotente |
+| `indicador` | `CHECK (agregacao IN ('MEDIA', 'SOMA'))` | a API escolhe a função do agregado regional pelo catálogo |
 | `fato_indicador` | índice `(indicador_id, ano, etapa, rede)` | consultas do mapa, ranking e agregados ("todos os municípios para um indicador/ano/recorte") |
 | `fato_indicador` | a chave única já cobre `(municipio_id, indicador_id, ...)` | série temporal e página de detalhe de um município |
 | `fato_indicador` | `CHECK (ano BETWEEN 2000 AND 2100)`, `etapa`/`rede` restritos a valores válidos | integridade além do que o Django valida |
@@ -133,3 +137,33 @@ hierarquia já suporta ampliar o recorte para o Nordeste sem mudar o esquema.
 **Rastreabilidade da ingestão.** Cada execução grava uma linha em `execucao_etl`, com o hash do arquivo e as contagens.
 Cada fato aponta para a última execução que o gravou, e linhas inválidas vão para `registro_rejeitado` com o motivo
 e o conteúdo original, em vez de serem descartadas em silêncio.
+
+**Carga em SQL puro, dentro de uma transação por arquivo.** O ETL grava os fatos limpos numa tabela temporária
+e executa, em `transaction.atomic`:
+
+```sql
+-- 1. upsert: insere o que é novo e só toca no que mudou
+INSERT INTO fato_indicador (municipio_id, indicador_id, ano, etapa, rede, valor, estimado, execucao_id, atualizado_em)
+SELECT ..., %(execucao)s, now() FROM tmp_fatos
+ON CONFLICT (municipio_id, indicador_id, ano, etapa, rede) DO UPDATE
+   SET valor = EXCLUDED.valor, estimado = EXCLUDED.estimado,
+       execucao_id = EXCLUDED.execucao_id, atualizado_em = now()
+ WHERE fato_indicador.valor IS DISTINCT FROM EXCLUDED.valor
+    OR fato_indicador.estimado IS DISTINCT FROM EXCLUDED.estimado
+RETURNING (xmax = 0) AS inserido;
+
+-- 2. remoção: no escopo do arquivo, apaga o que não veio mais na fonte
+DELETE FROM fato_indicador f
+ WHERE f.indicador_id = ANY(%(indicadores)s) AND f.ano = ANY(%(anos)s)
+   AND NOT EXISTS (SELECT 1 FROM tmp_fatos t WHERE (t.municipio_id, t.indicador_id, t.ano, t.etapa, t.rede)
+                                                 = (f.municipio_id, f.indicador_id, f.ano, f.etapa, f.rede));
+```
+
+- `RETURNING (xmax = 0)` diz, linha a linha, se o PostgreSQL inseriu (`true`) ou atualizou (`false`); as linhas
+  barradas pelo `WHERE` não retornam e contam como **inalteradas** (= lidas válidas − inseridas − atualizadas).
+- O `bulk_create(update_conflicts=True)` do Django foi descartado porque não distingue inserção de atualização
+  e reescreveria todas as linhas, inclusive as idênticas, a cada carga.
+- Rodar duas vezes o mesmo arquivo resulta em 0 inseridas, 0 atualizadas e 0 removidas. Esse é o teste de
+  idempotência do Dia 3.
+- O arquivo com hash já carregado com `SUCESSO` é pulado (status `IGNORADO`). `ingest --forcar` reprocessa
+  mesmo assim, para quando a regra de transformação muda e o arquivo não.

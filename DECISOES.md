@@ -14,6 +14,14 @@ PIB per capita (ou a população) fica entre −0,09 e 0,06 nas três etapas. Ri
 explicam o IDEB em PE, então vale a pena mostrar quais municípios se destacam apesar de terem poucos recursos.
 O dashboard é organizado em torno dessa pergunta: mapa, ranking, evolução no tempo e dispersão educação × economia.
 
+Ressalvas dessa leitura:
+- PIB per capita mede **produção**, não renda das famílias. Municípios com polos industriais (Ipojuca, Goiana)
+  têm PIB per capita alto sem que a população seja proporcionalmente mais rica. O Spearman reduz o efeito
+  desses extremos, mas o indicador continua sendo uma aproximação de "riqueza".
+- A exploração cruzou IDEB 2023 com PIB per capita 2021 (faltava a população de 2023). Refeito no Dia 2 com
+  a saída do ETL e anos iguais (2023 × 2023, população interpolada), o resultado se mantém: ρ entre IDEB e
+  PIB per capita = −0,04 (AI), 0,03 (AF), −0,05 (EM); entre IDEB e população = −0,09, −0,06, −0,02.
+
 ## 2. Recorte
 
 | Dimensão | Escolha | Motivo |
@@ -53,11 +61,33 @@ porque só existem para um ano.
 | Mesma rede com nomes diferentes (`REDE` no IDEB, `NO_DEPENDENCIA` nas taxas) | INEP | mapeamento para códigos únicos (`PUBLICA`, `MUNICIPAL`, ...) |
 | População estimada sem 2022 e 2023 | SIDRA 6579 | 2022 do Censo (SIDRA 4714); 2023 interpolado linearmente entre 2022 e 2024, com `estimado=True` |
 | PIB em mil R$ e sem valor per capita | SIDRA 5938 | `PIB × 1000 ÷ população do mesmo ano`; herda `estimado` da população |
-| Mudança de metodologia do indicador de docentes em 2025 (o INEP avisa que os anos anteriores serão harmonizados) | INEP DSU | **a verificar no Dia 2**: se a série 2019–2024 não for comparável, o indicador usa só 2025 e a limitação fica documentada |
+| Mudança de metodologia do indicador de docentes em 2025 (o INEP avisa que os anos anteriores serão harmonizados) | INEP DSU | verificado no Dia 2: a média dos municípios (rede pública) não mostra quebra em 2025 (AI 77,4 → 77,0; AF 87,5 → 86,5; EM 98,3 → 98,1), então a série 2019–2025 é usada inteira, com nota sobre a mudança |
+| Quebra na série de população entre 2021 e 2022: as estimativas de 2019–2021 projetam o Censo 2010, e o Censo 2022 contou menos pessoas que o projetado (soma de PE: 9,67 mi em 2021 → 9,06 mi em 2022, −6,4%) | SIDRA 6579 × 4714 | os valores são mantidos como publicados (não "corrigimos" o IBGE); a quebra é documentada e o dashboard mostra um aviso nas séries de população e PIB per capita que cruzam 2022 |
+| Anos de pandemia (2020–2021): aprovação inflada por progressão continuada e IDEB 2021 com participação menor no SAEB, como o próprio INEP alerta | INEP | dados mantidos; nota no dashboard e no README de que esses anos não são diretamente comparáveis aos demais |
+| Taxas de rendimento, TDI e DSU de 2019–2024 | INEP | verificado no Dia 2: todos os anos seguem o mesmo padrão de URL e de layout |
+| Arquivo de taxas de rendimento de 2019 **sem a linha de nomes técnicos** (os títulos legíveis existem, a linha com `CO_MUNICIPIO` vem vazia) | INEP | o leitor aplica o layout padrão de 2020–2025, só depois de conferir que o número de colunas (61) bate; se não bater, o arquivo falha inteiro com erro de layout |
 | Duplicatas | todas | nenhuma encontrada na exploração; o ETL aplica `drop_duplicates` na chave natural e registra quantas removeu |
 | Código do município | todas | já é o código IBGE de 7 dígitos nas quatro fontes (verificado: 185 = 185 = 185 = 185); mesmo assim é normalizado e validado contra a tabela de municípios, e códigos desconhecidos são rejeitados com motivo |
 
 Os arquivos são baixados das URLs oficiais pelo próprio ETL e guardados em `data/raw/` (fora do git) como cache.
+
+A malha municipal (API de malhas do IBGE, 185 feições, `codarea` = código de 7 dígitos) não vai para o banco:
+ela é simplificada uma vez e servida como arquivo estático do frontend, porque não muda entre cargas e o mapa
+só precisa juntá-la aos valores pelo código do município.
+
+## 4.1. Agregados regionais
+
+Os agregados por mesorregião, microrregião e estado são **médias simples dos valores municipais**
+(cada município pesa 1), acompanhadas de mínimo, máximo e quantidade de municípios com valor.
+
+- A pergunta do projeto é sobre municípios ("o município típico do Sertão"), e a média simples responde
+  exatamente isso.
+- Uma média ponderada pela população não reproduziria o indicador oficial da região de qualquer forma:
+  o IDEB e as taxas regionais do INEP são calculados a partir de alunos e matrículas, não da população.
+- Consequência, que a API e o dashboard deixam explícita: **o valor agregado não é o IDEB oficial de PE**
+  nem da mesorregião, e Recife pesa o mesmo que um município de 5 mil habitantes.
+- Para `populacao`, o agregado útil é a **soma**; o catálogo de indicadores define a função de agregação
+  de cada indicador (`MEDIA` ou `SOMA`).
 
 ## 5. Modelagem
 
@@ -69,6 +99,14 @@ Resumo das decisões. O diagrama e os detalhes estão em [`docs/modelagem.md`](d
 - **Sentinelas em vez de `NULL`** em `etapa`/`rede` (`GERAL`/`TOTAL`), porque `NULL` não colide em `UNIQUE` no PostgreSQL.
 - **Códigos oficiais do IBGE como chave primária** das tabelas geográficas.
 - **Rastreabilidade**: `execucao_etl` (hash do arquivo, contagens, status) e `registro_rejeitado` (linha + motivo).
+- **Upsert em SQL puro** (`INSERT ... ON CONFLICT ... DO UPDATE ... WHERE valor IS DISTINCT FROM EXCLUDED.valor
+  RETURNING (xmax = 0)`), em vez de `bulk_create(update_conflicts=True)`. O ORM não informa quais linhas foram
+  inseridas e quais atualizadas, e atualizaria todas mesmo sem mudança. Com SQL puro, a execução registra
+  inseridas / atualizadas / inalteradas corretamente, e uma reexecução com o mesmo arquivo não altera nada.
+- **Valores que somem da fonte** são apagados: após o upsert, no escopo do arquivo (indicador × anos), saem
+  as linhas cuja chave não veio no arquivo. Sem isso, um dado retirado pelo INEP ficaria no banco.
+- **Hash do arquivo** pula arquivos já carregados; `--forcar` reprocessa mesmo assim (necessário quando a
+  regra de transformação muda e o arquivo não).
 
 ## 6. Stack
 

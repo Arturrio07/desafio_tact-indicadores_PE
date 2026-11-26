@@ -1,0 +1,10 @@
+Django>=5.2,<6
+djangorestframework>=3.16
+django-filter>=25.1
+drf-spectacular>=0.28
+django-environ>=0.12
+django-cors-headers>=4.7
+psycopg[binary]>=3.2
+pandas>=2.2
+openpyxl>=3.1
+requests>=2.32
