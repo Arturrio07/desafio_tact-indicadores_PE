@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Dados baixados
+data/raw/
+
+# Frontend
+node_modules/
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
