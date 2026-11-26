@@ -1,0 +1,6 @@
+# Dependências só para os notebooks de exploração (o backend terá as suas próprias)
+pandas>=2.2
+openpyxl>=3.1
+requests>=2.32
+matplotlib>=3.9
+jupyter
