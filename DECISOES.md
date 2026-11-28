@@ -103,8 +103,17 @@ Resumo das decisões. O diagrama e os detalhes estão em [`docs/modelagem.md`](d
   RETURNING (xmax = 0)`), em vez de `bulk_create(update_conflicts=True)`. O ORM não informa quais linhas foram
   inseridas e quais atualizadas, e atualizaria todas mesmo sem mudança. Com SQL puro, a execução registra
   inseridas / atualizadas / inalteradas corretamente, e uma reexecução com o mesmo arquivo não altera nada.
-- **Valores que somem da fonte** são apagados: após o upsert, no escopo do arquivo (indicador × anos), saem
-  as linhas cuja chave não veio no arquivo. Sem isso, um dado retirado pelo INEP ficaria no banco.
+- **Valores que somem da fonte** são apagados: após o upsert, no escopo do arquivo, saem as linhas cuja chave
+  não veio no arquivo. Sem isso, um dado retirado pelo INEP ficaria no banco. O escopo é definido pela entrada,
+  não pelos anos que aparecem nos dados: um arquivo anual (taxas, TDI, DSU) cobre só o seu ano, e um arquivo
+  de série (IDEB, população, PIB) cobre todos os anos do indicador. Assim, um ano que some inteiro da fonte
+  também sai do banco. Uma entrada sem nenhum fato válido é recusada, porque aí o mais provável é erro de
+  leitura, não uma retirada de dados pela fonte.
+- **Hierarquia geográfica não é apagada** pela carga: um município removido levaria junto os fatos (CASCADE),
+  e isso fica como decisão manual.
+- **Catálogo de indicadores versionado no código** (`indicadores/catalogo.py`) e aplicado por data migration.
+  O banco já sobe com fontes e indicadores após o `migrate`, e a descrição de cada indicador traz as ressalvas
+  de leitura (pandemia, quebra do Censo 2022, PIB ≠ renda) que a API vai expor.
 - **Hash do arquivo** pula arquivos já carregados; `--forcar` reprocessa mesmo assim (necessário quando a
   regra de transformação muda e o arquivo não).
 

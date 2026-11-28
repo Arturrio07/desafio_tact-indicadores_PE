@@ -153,17 +153,24 @@ ON CONFLICT (municipio_id, indicador_id, ano, etapa, rede) DO UPDATE
 RETURNING (xmax = 0) AS inserido;
 
 -- 2. remoção: no escopo do arquivo, apaga o que não veio mais na fonte
+--    anos = [ano] num arquivo anual; NULL (todos os anos) num arquivo que traz a série inteira
 DELETE FROM fato_indicador f
- WHERE f.indicador_id = ANY(%(indicadores)s) AND f.ano = ANY(%(anos)s)
+ WHERE f.indicador_id = ANY(%(indicadores)s) AND (%(anos)s IS NULL OR f.ano = ANY(%(anos)s))
    AND NOT EXISTS (SELECT 1 FROM tmp_fatos t WHERE (t.municipio_id, t.indicador_id, t.ano, t.etapa, t.rede)
                                                  = (f.municipio_id, f.indicador_id, f.ano, f.etapa, f.rede));
 ```
+
+Implementação: [`backend/ingestao/load.py`](../backend/ingestao/load.py). A tabela temporária é criada com
+`CREATE TEMP TABLE ... AS SELECT <colunas> FROM fato_indicador WITH NO DATA` (mesmos tipos, sem restrições)
+e preenchida por `COPY`. Como a comparação usa `EXCLUDED`, que já vem convertido para `numeric(16,4)`, uma
+diferença abaixo da 4ª casa decimal não conta como mudança.
 
 - `RETURNING (xmax = 0)` diz, linha a linha, se o PostgreSQL inseriu (`true`) ou atualizou (`false`); as linhas
   barradas pelo `WHERE` não retornam e contam como **inalteradas** (= lidas válidas − inseridas − atualizadas).
 - O `bulk_create(update_conflicts=True)` do Django foi descartado porque não distingue inserção de atualização
   e reescreveria todas as linhas, inclusive as idênticas, a cada carga.
-- Rodar duas vezes o mesmo arquivo resulta em 0 inseridas, 0 atualizadas e 0 removidas. Esse é o teste de
-  idempotência do Dia 3.
+- Rodar duas vezes o mesmo arquivo resulta em 0 inseridas, 0 atualizadas e 0 removidas. Isso está coberto
+  por `ingestao/tests/test_load.py` e foi conferido com os dados reais: `ingest --forcar` sobre as 25 entradas
+  já carregadas devolveu só linhas inalteradas.
 - O arquivo com hash já carregado com `SUCESSO` é pulado (status `IGNORADO`). `ingest --forcar` reprocessa
   mesmo assim, para quando a regra de transformação muda e o arquivo não.

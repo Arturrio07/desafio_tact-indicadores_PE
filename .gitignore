@@ -235,3 +235,6 @@ node_modules/
 
 # Downloads interrompidos do ETL
 *.parcial
+
+# Logs da ingestão
+logs/

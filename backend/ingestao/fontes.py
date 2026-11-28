@@ -35,6 +35,14 @@ class Entrada:
     nome: str  # identifica a entrada em `execucao_etl.arquivo`
     arquivos: dict[str, Arquivo] = field(default_factory=dict)  # papel → arquivo
     ano: int | None = None
+    # Arquivo anual (taxas, TDI, DSU) cobre só o próprio ano; os demais trazem a série inteira do indicador.
+    # Define o escopo em que a carga apaga os valores que sumiram da fonte.
+    anual: bool = False
+
+    @property
+    def anos_escopo(self) -> list[int] | None:
+        """Anos que a entrada cobre por inteiro; None = todos os anos dos indicadores dela."""
+        return [self.ano] if self.anual else None
 
 
 def _inep_anual(prefixo_url: str, ano: int) -> Arquivo:
@@ -84,7 +92,7 @@ def entradas(conjunto: str, anos: list[int] | None = None) -> list[Entrada]:
         }[conjunto]
         selecionados = [a for a in ANOS_CENSO_ESCOLAR if not anos or a in anos]
         return [
-            Entrada(conjunto, "INEP", prefixo.format(ano=a), {"planilha": _inep_anual(prefixo, a)}, a)
+            Entrada(conjunto, "INEP", prefixo.format(ano=a), {"planilha": _inep_anual(prefixo, a)}, a, anual=True)
             for a in selecionados
         ]
     if conjunto == "populacao":

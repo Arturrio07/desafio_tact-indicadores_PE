@@ -104,6 +104,11 @@ SPECTACULAR_SETTINGS = {
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 
+# Log da ingestão: console + arquivo rotativo. O histórico estruturado de cada carga fica em `execucao_etl`;
+# o arquivo guarda o detalhe (tabelas tocadas, tracebacks de falha).
+LOG_DIR = Path(env("LOG_DIR", default=str(REPO_DIR / "logs")))
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -112,8 +117,16 @@ LOGGING = {
     },
     "handlers": {
         "console": {"class": "logging.StreamHandler", "formatter": "simples"},
+        "arquivo_ingestao": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": LOG_DIR / "ingestao.log",
+            "maxBytes": 5 * 1024 * 1024,
+            "backupCount": 5,
+            "encoding": "utf-8",
+            "formatter": "simples",
+        },
     },
     "loggers": {
-        "ingestao": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "ingestao": {"handlers": ["console", "arquivo_ingestao"], "level": "INFO", "propagate": False},
     },
 }
