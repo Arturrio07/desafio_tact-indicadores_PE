@@ -31,6 +31,7 @@ def ler_sidra(caminho: Path) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- localidades
 
+
 @dataclass
 class Localidades:
     regioes: pd.DataFrame
@@ -87,6 +88,7 @@ def _area_censo(caminho_censo: Path) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- população
 
+
 def _registros_sidra(df: pd.DataFrame, variavel: str, indicador: str, anos: range | None):
     """Linhas de uma variável do SIDRA → registros de fato (sem validação de faixa, feita em `finalizar`)."""
     registros, rejeitados, ausentes = [], [], 0
@@ -95,8 +97,13 @@ def _registros_sidra(df: pd.DataFrame, variavel: str, indicador: str, anos: rang
         ano = int(linha["ano"])
         if anos is not None and ano not in anos:
             continue
-        dados = {"codigo": linha["codigo"], "nome": linha.get("nome"), "variavel": variavel, "ano": linha["ano"],
-                 "valor": linha["valor"]}
+        dados = {
+            "codigo": linha["codigo"],
+            "nome": linha.get("nome"),
+            "variavel": variavel,
+            "ano": linha["ano"],
+            "valor": linha["valor"],
+        }
         codigo = normalizar_codigo_municipio(linha["codigo"])
         if codigo is None:
             rejeitados.append(rejeicao(int(linha["_linha"]), "código de município inválido", dados))
@@ -108,10 +115,19 @@ def _registros_sidra(df: pd.DataFrame, variavel: str, indicador: str, anos: rang
             else:
                 rejeitados.append(rejeicao(int(linha["_linha"]), "valor não numérico", dados))
             continue
-        registros.append({
-            "municipio_id": codigo, "indicador": indicador, "ano": ano, "etapa": "GERAL", "rede": "TOTAL",
-            "valor": valor, "estimado": False, "_linha": int(linha["_linha"]), "_dados": dados,
-        })
+        registros.append(
+            {
+                "municipio_id": codigo,
+                "indicador": indicador,
+                "ano": ano,
+                "etapa": "GERAL",
+                "rede": "TOTAL",
+                "valor": valor,
+                "estimado": False,
+                "_linha": int(linha["_linha"]),
+                "_dados": dados,
+            }
+        )
     return registros, rejeitados, ausentes
 
 
@@ -134,16 +150,27 @@ def interpolar_anos_faltantes(serie: pd.DataFrame, anos: range) -> pd.DataFrame:
             a0, v0 = antes.index[-1], antes.iloc[-1]
             a1, v1 = depois.index[0], depois.iloc[0]
             valor = round(v0 + (v1 - v0) * (ano - a0) / (a1 - a0))
-            novos.append({
-                "municipio_id": municipio, "indicador": "populacao", "ano": ano, "etapa": "GERAL", "rede": "TOTAL",
-                "valor": float(valor), "estimado": True, "_linha": None,
-                "_dados": {"interpolado_entre": [int(a0), int(a1)]},
-            })
+            novos.append(
+                {
+                    "municipio_id": municipio,
+                    "indicador": "populacao",
+                    "ano": ano,
+                    "etapa": "GERAL",
+                    "rede": "TOTAL",
+                    "valor": float(valor),
+                    "estimado": True,
+                    "_linha": None,
+                    "_dados": {"interpolado_entre": [int(a0), int(a1)]},
+                }
+            )
     return pd.DataFrame(novos)
 
 
 def transformar_populacao(
-    caminho_estimada: Path, caminho_censo: Path, anos: range, municipios_validos: set[int] | None = None,
+    caminho_estimada: Path,
+    caminho_censo: Path,
+    anos: range,
+    municipios_validos: set[int] | None = None,
 ) -> Resultado:
     """População residente: estimativas anuais + contagem do Censo 2022 + interpolação dos anos sem dado.
 
@@ -164,8 +191,12 @@ def transformar_populacao(
 
 # ---------------------------------------------------------------- PIB per capita
 
+
 def transformar_pib_per_capita(
-    caminho_pib: Path, populacao: pd.DataFrame, anos: range, municipios_validos: set[int] | None = None,
+    caminho_pib: Path,
+    populacao: pd.DataFrame,
+    anos: range,
+    municipios_validos: set[int] | None = None,
 ) -> Resultado:
     """PIB per capita = PIB (mil R$) × 1000 ÷ população do mesmo ano.
 

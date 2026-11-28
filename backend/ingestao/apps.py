@@ -2,5 +2,5 @@ from django.apps import AppConfig
 
 
 class IngestaoConfig(AppConfig):
-    default_auto_field = 'django.db.models.BigAutoField'
-    name = 'ingestao'
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "ingestao"

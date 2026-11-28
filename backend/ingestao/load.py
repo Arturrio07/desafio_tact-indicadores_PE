@@ -1,49 +1,40 @@
 """Load: grava no PostgreSQL o que o transform produziu, de forma idempotente.
 
-Cada entrada (arquivo ou lote de arquivos) é carregada numa transação própria:
+Uso típico (é o que o comando `ingest` faz para cada entrada):
 
-1. os dados limpos vão por COPY para uma tabela temporária com os mesmos tipos da tabela final;
-2. um `INSERT ... ON CONFLICT DO UPDATE ... WHERE ... IS DISTINCT FROM` insere o que é novo e só reescreve
-   o que mudou. `RETURNING (xmax = 0)` diz se cada linha tocada foi inserida (true) ou atualizada (false);
-   as que o WHERE barrou não voltam e contam como inalteradas;
-3. nos fatos, as linhas do escopo da entrada (indicadores × anos presentes nela) que não vieram mais na
-   fonte são apagadas.
+    with execucao_registrada("INEP", "TDI_2024_MUNICIPIOS", hash_sha256) as execucao:
+        resultado = transformar(...)
+        contagem = carregar_fatos(execucao, resultado, anos_escopo=[2024])
 
-Se qualquer passo falhar, a transação desfaz tudo e a execução fica registrada como FALHA.
-Ver a seção "Carga em SQL puro" de docs/modelagem.md.
+Tudo dentro do `with` roda numa transação. Se algo falhar, nada é gravado e a execução fica como FALHA.
+
+A carga dos fatos tem dois passos, ambos em SQL puro (ver "Carga em SQL puro" em docs/modelagem.md):
+1. upsert: insere o que é novo e só reescreve o que mudou;
+2. remoção: no escopo da entrada, apaga o que não veio mais na fonte.
 """
 
 import json
 import logging
 import math
-from collections.abc import Callable, Iterable
+from contextlib import contextmanager
 
+import pandas as pd
 from django.db import connection, transaction
 from django.utils import timezone
 
 from indicadores.models import Fonte, Indicador
 
+from . import sql
 from .models import ExecucaoETL, RegistroRejeitado
-from .transform.comum import Resultado
+from .sql import Contagem
+from .transform.comum import COLUNAS_FATO, Resultado
 from .transform.ibge import Localidades
 
 logger = logging.getLogger(__name__)
 
-COLUNAS_FATO = ["municipio_id", "indicador_id", "ano", "etapa", "rede", "valor", "estimado"]
-CHAVE_FATO = ["municipio_id", "indicador_id", "ano", "etapa", "rede"]
-
-# Ordem importa: cada tabela referencia a anterior.
-TABELAS_GEO = [
-    ("regiao", "regioes", ["codigo_ibge", "sigla", "nome"]),
-    ("uf", "ufs", ["codigo_ibge", "sigla", "nome", "regiao_id"]),
-    ("mesorregiao", "mesorregioes", ["codigo_ibge", "nome", "uf_id"]),
-    ("microrregiao", "microrregioes", ["codigo_ibge", "nome", "mesorregiao_id"]),
-    ("municipio", "municipios", ["codigo_ibge", "nome", "microrregiao_id", "area_km2"]),
-]
-
 
 class ErroCarga(Exception):
-    pass
+    """Os dados não podem ser carregados como estão. A transação é desfeita."""
 
 
 # ---------------------------------------------------------------- execuções
@@ -57,193 +48,77 @@ def ja_carregado(arquivo: str, hash_sha256: str) -> bool:
 
 
 def registrar_ignorado(fonte: str, arquivo: str, hash_sha256: str) -> ExecucaoETL:
-    agora = timezone.now()
+    """Registra que a entrada foi pulada porque o arquivo não mudou desde a última carga."""
     return ExecucaoETL.objects.create(
-        fonte=Fonte.objects.get(sigla=fonte), arquivo=arquivo, hash_sha256=hash_sha256,
-        status=ExecucaoETL.Status.IGNORADO, finalizado_em=agora,
+        fonte=Fonte.objects.get(sigla=fonte),
+        arquivo=arquivo,
+        hash_sha256=hash_sha256,
+        status=ExecucaoETL.Status.IGNORADO,
+        finalizado_em=timezone.now(),
     )
 
 
-def executar(fonte: str, arquivo: str, hash_sha256: str, carga: Callable[[ExecucaoETL], None]) -> ExecucaoETL:
-    """Abre uma execução, roda `carga(execucao)` numa transação e fecha a execução com SUCESSO ou FALHA.
+@contextmanager
+def execucao_registrada(fonte: str, arquivo: str, hash_sha256: str):
+    """Abre uma execução do ETL e roda o bloco `with` numa transação.
 
-    A linha da execução é criada fora da transação, para que a falha continue registrada depois do rollback.
-    `carga` preenche as contagens no objeto; elas só são gravadas se tudo der certo.
+    Saída normal do bloco: a execução é gravada como SUCESSO, com as contagens preenchidas no bloco.
+    Exceção no bloco: a transação é desfeita, a execução fica como FALHA com a mensagem, e a exceção segue.
+    A linha da execução é criada antes da transação, para que a falha continue registrada depois do rollback.
     """
     execucao = ExecucaoETL.objects.create(
         fonte=Fonte.objects.get(sigla=fonte), arquivo=arquivo, hash_sha256=hash_sha256
     )
     try:
         with transaction.atomic():
-            carga(execucao)
+            yield execucao
             execucao.status = ExecucaoETL.Status.SUCESSO
             execucao.finalizado_em = timezone.now()
             execucao.save()
     except Exception as erro:
         logger.exception("[%s] falha na carga, nada foi gravado", arquivo)
-        ExecucaoETL.objects.filter(pk=execucao.pk).update(
-            status=ExecucaoETL.Status.FALHA, finalizado_em=timezone.now(),
-            mensagem_erro=f"{type(erro).__name__}: {erro}"[:5000],
-        )
-        execucao.refresh_from_db()
+        _marcar_falha(execucao, erro)
         raise
+
     logger.info(
-        "[%s] %s: %d lidas, %d inseridas, %d atualizadas, %d inalteradas, %d removidas, %d rejeitadas",
-        arquivo, execucao.status, execucao.linhas_lidas, execucao.linhas_inseridas, execucao.linhas_atualizadas,
-        execucao.linhas_inalteradas, execucao.linhas_removidas, execucao.linhas_rejeitadas,
-    )
-    return execucao
-
-
-# ---------------------------------------------------------------- SQL
-
-
-def _tabela_temporaria(cursor, nome: str, origem: str, colunas: list[str]) -> None:
-    """Tabela temporária com os mesmos tipos das colunas da tabela final, sem restrições.
-
-    O DROP antes do CREATE cobre o caso de duas cargas na mesma transação (os testes rodam assim),
-    em que o ON COMMIT DROP ainda não aconteceu.
-    """
-    cursor.execute(f"DROP TABLE IF EXISTS {nome}")
-    cursor.execute(
-        f"CREATE TEMP TABLE {nome} ON COMMIT DROP AS SELECT {', '.join(colunas)} FROM {origem} WITH NO DATA"
+        "[%s] SUCESSO: %d lidas, %d inseridas, %d atualizadas, %d inalteradas, %d removidas, %d rejeitadas",
+        arquivo,
+        execucao.linhas_lidas,
+        execucao.linhas_inseridas,
+        execucao.linhas_atualizadas,
+        execucao.linhas_inalteradas,
+        execucao.linhas_removidas,
+        execucao.linhas_rejeitadas,
     )
 
 
-def _copiar(cursor, tabela: str, colunas: list[str], linhas: Iterable[tuple]) -> None:
-    with cursor.copy(f"COPY {tabela} ({', '.join(colunas)}) FROM STDIN") as copy:
-        for linha in linhas:
-            copy.write_row(linha)
-
-
-def _upsert(cursor, tabela: str, temporaria: str, colunas: list[str], chave: list[str],
-            extras: dict[str, str] | None = None) -> tuple[int, int]:
-    """INSERT ... ON CONFLICT que só reescreve linhas com valor diferente. Devolve (inseridas, atualizadas).
-
-    `extras` são colunas preenchidas por expressão SQL (ex.: execução, timestamp) e que não entram na
-    comparação: mudar só a execução não conta como alteração.
-    """
-    extras = extras or {}
-    comparadas = [c for c in colunas if c not in chave]
-    destino = [*colunas, *extras]
-    origem = [*colunas, *extras.values()]
-    atribuicoes = [f"{c} = EXCLUDED.{c}" for c in comparadas + list(extras)]
-    atuais = ", ".join(f"{tabela}.{c}" for c in comparadas)
-    novos = ", ".join(f"EXCLUDED.{c}" for c in comparadas)
-    cursor.execute(
-        f"""
-        INSERT INTO {tabela} ({', '.join(destino)})
-        SELECT {', '.join(origem)} FROM {temporaria}
-        ON CONFLICT ({', '.join(chave)}) DO UPDATE SET {', '.join(atribuicoes)}
-        WHERE ROW({atuais}) IS DISTINCT FROM ROW({novos})
-        RETURNING (xmax = 0) AS inserido
-        """
+def _marcar_falha(execucao: ExecucaoETL, erro: Exception) -> None:
+    # update() direto no banco: o objeto em memória pode ter contagens de uma carga que foi desfeita
+    ExecucaoETL.objects.filter(pk=execucao.pk).update(
+        status=ExecucaoETL.Status.FALHA,
+        finalizado_em=timezone.now(),
+        mensagem_erro=f"{type(erro).__name__}: {erro}"[:5000],
     )
-    resultado = [inserido for (inserido,) in cursor.fetchall()]
-    inseridas = sum(resultado)
-    return inseridas, len(resultado) - inseridas
+    execucao.refresh_from_db()
 
 
-# ---------------------------------------------------------------- localidades
-
-
-def _nulo(valor):
-    """NaN do pandas → NULL; escalares do numpy → tipos Python, que o psycopg sabe enviar."""
-    if hasattr(valor, "item"):
-        valor = valor.item()
-    return None if isinstance(valor, float) and math.isnan(valor) else valor
-
-
-def carregar_localidades(execucao: ExecucaoETL, localidades: Localidades) -> None:
-    """Upsert das cinco tabelas geográficas, da região ao município.
-
-    Nada é apagado: um município que sumisse da API levaria junto os fatos dele (CASCADE), e isso precisa
-    ser uma decisão manual, não um efeito colateral da carga.
-    """
-    lidas = inseridas = atualizadas = 0
-    with connection.cursor() as cursor:
-        for tabela, atributo, colunas in TABELAS_GEO:
-            df = getattr(localidades, atributo)
-            temporaria = f"tmp_{tabela}"
-            _tabela_temporaria(cursor, temporaria, tabela, colunas)
-            linhas = (tuple(_nulo(v) for v in r) for r in df[colunas].itertuples(index=False, name=None))
-            _copiar(cursor, temporaria, colunas, linhas)
-            ins, atu = _upsert(cursor, tabela, temporaria, colunas, ["codigo_ibge"])
-            logger.info("[%s] %s: %d linhas, %d inseridas, %d atualizadas", execucao.arquivo, tabela, len(df), ins, atu)
-            lidas += len(df)
-            inseridas += ins
-            atualizadas += atu
-    execucao.linhas_lidas = lidas + len(localidades.rejeitados)
-    execucao.linhas_inseridas = inseridas
-    execucao.linhas_atualizadas = atualizadas
-    execucao.linhas_inalteradas = lidas - inseridas - atualizadas
-    _gravar_rejeitados(execucao, localidades.rejeitados)
-
-
-# ---------------------------------------------------------------- fatos
-
-
-def carregar_fatos(execucao: ExecucaoETL, resultado: Resultado, anos_escopo: list[int] | None = None) -> None:
-    """Upsert dos fatos e remoção, no escopo da entrada, dos que não vieram mais na fonte.
-
-    O escopo da remoção são os indicadores presentes na entrada × `anos_escopo` (o ano de um arquivo anual)
-    ou, com `anos_escopo=None`, todos os anos desses indicadores (arquivo que traz a série inteira, como o
-    IDEB). O escopo vem da entrada e não dos anos presentes nos dados: assim, um ano que some inteiro da
-    fonte também é apagado.
-    """
-    fatos = resultado.fatos
-    if fatos.empty:
-        # Sem fatos, o escopo da remoção ficaria vazio e nada seria apagado; mas um arquivo que antes tinha
-        # dados e agora não tem nenhum é quase certamente erro de leitura, não uma decisão da fonte.
-        raise ErroCarga("nenhum fato válido na entrada; carga recusada")
-
-    ids = dict(Indicador.objects.filter(codigo__in=fatos["indicador"].unique()).values_list("codigo", "id"))
-    desconhecidos = sorted(set(fatos["indicador"]) - set(ids))
-    if desconhecidos:
-        raise ErroCarga(f"indicadores fora do catálogo: {', '.join(desconhecidos)}")
-
-    linhas = (
-        (int(m), ids[i], int(a), e, r, float(v), bool(est))
-        for m, i, a, e, r, v, est in fatos[
-            ["municipio_id", "indicador", "ano", "etapa", "rede", "valor", "estimado"]
-        ].itertuples(index=False, name=None)
-    )
-    indicadores_escopo = sorted(ids.values())
-    if anos_escopo is not None:
-        fora_do_escopo = sorted({int(a) for a in fatos["ano"].unique()} - set(anos_escopo))
-        if fora_do_escopo:
-            raise ErroCarga(f"anos {fora_do_escopo} fora do escopo da entrada {anos_escopo}")
-
-    with connection.cursor() as cursor:
-        _tabela_temporaria(cursor, "tmp_fatos", "fato_indicador", COLUNAS_FATO)
-        _copiar(cursor, "tmp_fatos", COLUNAS_FATO, linhas)
-        inseridas, atualizadas = _upsert(
-            cursor, "fato_indicador", "tmp_fatos", COLUNAS_FATO, CHAVE_FATO,
-            extras={"execucao_id": str(int(execucao.pk)), "atualizado_em": "now()"},
+def registrar_resultado(execucao: ExecucaoETL, contagem: Contagem, linhas_lidas: int, rejeitados: list[dict]) -> None:
+    """Preenche as contagens da execução e grava as linhas rejeitadas com o motivo."""
+    execucao.linhas_lidas = linhas_lidas
+    execucao.linhas_inseridas = contagem.inseridas
+    execucao.linhas_atualizadas = contagem.atualizadas
+    execucao.linhas_inalteradas = contagem.inalteradas
+    execucao.linhas_removidas = contagem.removidas
+    execucao.linhas_rejeitadas = len(rejeitados)
+    RegistroRejeitado.objects.bulk_create(
+        RegistroRejeitado(
+            execucao=execucao,
+            linha_origem=r["linha_origem"],
+            motivo=r["motivo"][:200],
+            dados=_json_seguro(r["dados"]),
         )
-        cursor.execute(
-            """
-            DELETE FROM fato_indicador f
-             WHERE f.indicador_id = ANY(%s) AND (%s::smallint[] IS NULL OR f.ano = ANY(%s::smallint[]))
-               AND NOT EXISTS (
-                   SELECT 1 FROM tmp_fatos t
-                    WHERE t.municipio_id = f.municipio_id AND t.indicador_id = f.indicador_id
-                      AND t.ano = f.ano AND t.etapa = f.etapa AND t.rede = f.rede
-               )
-            """,
-            [indicadores_escopo, anos_escopo, anos_escopo],
-        )
-        removidas = cursor.rowcount
-
-    execucao.linhas_lidas = resultado.linhas_lidas
-    execucao.linhas_inseridas = inseridas
-    execucao.linhas_atualizadas = atualizadas
-    execucao.linhas_inalteradas = len(fatos) - inseridas - atualizadas
-    execucao.linhas_removidas = removidas
-    _gravar_rejeitados(execucao, resultado.rejeitados)
-
-
-# ---------------------------------------------------------------- rejeitados
+        for r in rejeitados
+    )
 
 
 def _json_seguro(valor):
@@ -259,12 +134,121 @@ def _json_seguro(valor):
     return json.loads(json.dumps(valor, default=str))
 
 
-def _gravar_rejeitados(execucao: ExecucaoETL, rejeitados: list[dict]) -> None:
-    RegistroRejeitado.objects.bulk_create(
-        RegistroRejeitado(
-            execucao=execucao, linha_origem=r["linha_origem"], motivo=r["motivo"][:200],
-            dados=_json_seguro(r["dados"]),
-        )
-        for r in rejeitados
+# ---------------------------------------------------------------- localidades
+
+# (tabela, atributo de `Localidades`), da região ao município: cada tabela referencia a anterior.
+TABELAS_GEOGRAFICAS = [
+    ("regiao", "regioes"),
+    ("uf", "ufs"),
+    ("mesorregiao", "mesorregioes"),
+    ("microrregiao", "microrregioes"),
+    ("municipio", "municipios"),
+]
+
+
+def carregar_localidades(execucao: ExecucaoETL, localidades: Localidades) -> dict[str, Contagem]:
+    """Upsert das cinco tabelas geográficas. Devolve a contagem de cada tabela.
+
+    Nada é apagado: um município que sumisse da API levaria junto os fatos dele (CASCADE), e isso precisa
+    ser uma decisão manual, não um efeito colateral da carga.
+    """
+    contagens = {}
+    with connection.cursor() as cursor:
+        for tabela, atributo in TABELAS_GEOGRAFICAS:
+            contagens[tabela] = sql.upsert_dataframe(cursor, tabela, getattr(localidades, atributo), "codigo_ibge")
+            logger.info("[%s] %s: %s", execucao.arquivo, tabela, contagens[tabela])
+
+    linhas_validas = sum(len(getattr(localidades, atributo)) for _, atributo in TABELAS_GEOGRAFICAS)
+    registrar_resultado(
+        execucao,
+        sum(contagens.values(), Contagem()),
+        linhas_lidas=linhas_validas + len(localidades.rejeitados),
+        rejeitados=localidades.rejeitados,
     )
-    execucao.linhas_rejeitadas = len(rejeitados)
+    return contagens
+
+
+# ---------------------------------------------------------------- fatos
+
+# O transform identifica o indicador pelo código ("ideb"); a tabela guarda o id do catálogo.
+# As colunas da tabela são as mesmas do transform, com essa única troca.
+COLUNAS_TABELA_FATO = ["indicador_id" if c == "indicador" else c for c in COLUNAS_FATO]
+
+SQL_UPSERT_FATOS = """
+    INSERT INTO fato_indicador
+           (municipio_id, indicador_id, ano, etapa, rede, valor, estimado, execucao_id, atualizado_em)
+    SELECT  municipio_id, indicador_id, ano, etapa, rede, valor, estimado, %(execucao)s, now()
+      FROM tmp_fatos
+    ON CONFLICT (municipio_id, indicador_id, ano, etapa, rede) DO UPDATE
+       SET valor = EXCLUDED.valor,
+           estimado = EXCLUDED.estimado,
+           execucao_id = EXCLUDED.execucao_id,
+           atualizado_em = EXCLUDED.atualizado_em
+     WHERE (fato_indicador.valor, fato_indicador.estimado)
+           IS DISTINCT FROM (EXCLUDED.valor, EXCLUDED.estimado)
+    RETURNING (xmax = 0)
+"""
+
+# anos = NULL quando a entrada traz a série inteira do indicador (todos os anos estão no escopo)
+SQL_REMOVER_AUSENTES = """
+    DELETE FROM fato_indicador f
+     WHERE f.indicador_id = ANY(%(indicadores)s)
+       AND (%(anos)s::smallint[] IS NULL OR f.ano = ANY(%(anos)s::smallint[]))
+       AND NOT EXISTS (
+           SELECT 1 FROM tmp_fatos t
+            WHERE (t.municipio_id, t.indicador_id, t.ano, t.etapa, t.rede)
+                = (f.municipio_id, f.indicador_id, f.ano, f.etapa, f.rede)
+       )
+"""
+
+
+def carregar_fatos(execucao: ExecucaoETL, resultado: Resultado, anos_escopo: list[int] | None = None) -> Contagem:
+    """Grava os fatos de uma entrada e registra o resultado na execução. Ver `upsert_fatos`."""
+    contagem = upsert_fatos(resultado.fatos, execucao.pk, anos_escopo)
+    registrar_resultado(execucao, contagem, resultado.linhas_lidas, resultado.rejeitados)
+    return contagem
+
+
+def upsert_fatos(fatos: pd.DataFrame, execucao_id: int, anos_escopo: list[int] | None = None) -> Contagem:
+    """Upsert dos fatos e remoção, no escopo da entrada, dos que não vieram mais na fonte.
+
+    `fatos` tem as colunas COLUNAS_FATO do transform. O escopo da remoção são os indicadores presentes em
+    `fatos` × `anos_escopo` (o ano de um arquivo anual), ou todos os anos desses indicadores quando
+    `anos_escopo` é None (arquivo que traz a série inteira, como o IDEB). O escopo vem da entrada, não dos
+    anos que aparecem nos dados: assim, um ano que some inteiro da fonte também é apagado.
+    """
+    if fatos.empty:
+        # Com o escopo vazio, nada seria apagado; mas uma entrada que antes tinha dados e agora não tem
+        # nenhum é quase certamente erro de leitura, não uma decisão da fonte. Melhor falhar.
+        raise ErroCarga("nenhum fato válido na entrada; carga recusada")
+    _validar_anos(fatos, anos_escopo)
+    ids_indicadores = _ids_do_catalogo(fatos["indicador"].unique())
+    tabela = fatos.assign(indicador_id=fatos["indicador"].map(ids_indicadores))[COLUNAS_TABELA_FATO]
+
+    with connection.cursor() as cursor:
+        sql.criar_tabela_temporaria(cursor, "tmp_fatos", copia_de="fato_indicador", colunas=COLUNAS_TABELA_FATO)
+        sql.copiar_dataframe(cursor, "tmp_fatos", tabela)
+
+        cursor.execute(SQL_UPSERT_FATOS, {"execucao": execucao_id})
+        contagem = sql.contar_upsert(cursor, total_enviado=len(tabela))
+
+        cursor.execute(SQL_REMOVER_AUSENTES, {"indicadores": sorted(ids_indicadores.values()), "anos": anos_escopo})
+        removidas = cursor.rowcount
+
+    return Contagem(contagem.inseridas, contagem.atualizadas, contagem.inalteradas, removidas)
+
+
+def _validar_anos(fatos: pd.DataFrame, anos_escopo: list[int] | None) -> None:
+    if anos_escopo is None:
+        return
+    fora = sorted({int(a) for a in fatos["ano"].unique()} - set(anos_escopo))
+    if fora:
+        raise ErroCarga(f"anos {fora} fora do escopo da entrada {anos_escopo}")
+
+
+def _ids_do_catalogo(codigos) -> dict[str, int]:
+    ids = dict(Indicador.objects.filter(codigo__in=list(codigos)).values_list("codigo", "id"))
+    desconhecidos = sorted(set(codigos) - set(ids))
+    if desconhecidos:
+        raise ErroCarga(f"indicadores fora do catálogo: {', '.join(desconhecidos)}")
+    return ids

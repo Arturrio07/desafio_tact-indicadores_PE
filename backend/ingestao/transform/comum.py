@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+# Colunas dos fatos que todo transform entrega. O indicador vai pelo código ("ideb"); a troca pelo id do
+# catálogo acontece só na carga (ver `load.COLUNAS_TABELA_FATO`), para que o transform não dependa do banco.
 COLUNAS_FATO = ["municipio_id", "indicador", "ano", "etapa", "rede", "valor", "estimado"]
 CHAVE_NATURAL = ["municipio_id", "indicador", "ano", "etapa", "rede"]
 
@@ -109,7 +111,10 @@ def rejeicao(linha_origem: int | None, motivo: str, dados: dict) -> dict:
 
 
 def finalizar(
-    registros: list[dict], rejeitados: list[dict], linhas_lidas: int, ausentes: int,
+    registros: list[dict],
+    rejeitados: list[dict],
+    linhas_lidas: int,
+    ausentes: int,
     municipios_validos: set[int] | None,
 ) -> Resultado:
     """Validações finais comuns: município conhecido, faixa de valor e chave natural sem duplicatas.
@@ -135,9 +140,11 @@ def finalizar(
         rejeitados.append(rejeicao(r["_linha"], "duplicata da chave natural", r["_dados"]))
     df = df[~duplicadas]
 
-    fatos = df[COLUNAS_FATO].astype(
-        {"municipio_id": "int64", "ano": "int64", "valor": "float64", "estimado": "bool"}
-    ).reset_index(drop=True)
+    fatos = (
+        df[COLUNAS_FATO]
+        .astype({"municipio_id": "int64", "ano": "int64", "valor": "float64", "estimado": "bool"})
+        .reset_index(drop=True)
+    )
     return Resultado(
         fatos=fatos,
         rejeitados=rejeitados,

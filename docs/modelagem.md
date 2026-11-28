@@ -142,28 +142,42 @@ e o conteúdo original, em vez de serem descartadas em silêncio.
 e executa, em `transaction.atomic`:
 
 ```sql
--- 1. upsert: insere o que é novo e só toca no que mudou
-INSERT INTO fato_indicador (municipio_id, indicador_id, ano, etapa, rede, valor, estimado, execucao_id, atualizado_em)
-SELECT ..., %(execucao)s, now() FROM tmp_fatos
+-- 1. upsert: insere o que é novo e só reescreve o que mudou
+INSERT INTO fato_indicador
+       (municipio_id, indicador_id, ano, etapa, rede, valor, estimado, execucao_id, atualizado_em)
+SELECT  municipio_id, indicador_id, ano, etapa, rede, valor, estimado, %(execucao)s, now()
+  FROM tmp_fatos
 ON CONFLICT (municipio_id, indicador_id, ano, etapa, rede) DO UPDATE
-   SET valor = EXCLUDED.valor, estimado = EXCLUDED.estimado,
-       execucao_id = EXCLUDED.execucao_id, atualizado_em = now()
- WHERE fato_indicador.valor IS DISTINCT FROM EXCLUDED.valor
-    OR fato_indicador.estimado IS DISTINCT FROM EXCLUDED.estimado
-RETURNING (xmax = 0) AS inserido;
+   SET valor = EXCLUDED.valor,
+       estimado = EXCLUDED.estimado,
+       execucao_id = EXCLUDED.execucao_id,
+       atualizado_em = EXCLUDED.atualizado_em
+ WHERE (fato_indicador.valor, fato_indicador.estimado)
+       IS DISTINCT FROM (EXCLUDED.valor, EXCLUDED.estimado)
+RETURNING (xmax = 0);
 
 -- 2. remoção: no escopo do arquivo, apaga o que não veio mais na fonte
 --    anos = [ano] num arquivo anual; NULL (todos os anos) num arquivo que traz a série inteira
 DELETE FROM fato_indicador f
- WHERE f.indicador_id = ANY(%(indicadores)s) AND (%(anos)s IS NULL OR f.ano = ANY(%(anos)s))
-   AND NOT EXISTS (SELECT 1 FROM tmp_fatos t WHERE (t.municipio_id, t.indicador_id, t.ano, t.etapa, t.rede)
-                                                 = (f.municipio_id, f.indicador_id, f.ano, f.etapa, f.rede));
+ WHERE f.indicador_id = ANY(%(indicadores)s)
+   AND (%(anos)s::smallint[] IS NULL OR f.ano = ANY(%(anos)s::smallint[]))
+   AND NOT EXISTS (
+       SELECT 1 FROM tmp_fatos t
+        WHERE (t.municipio_id, t.indicador_id, t.ano, t.etapa, t.rede)
+            = (f.municipio_id, f.indicador_id, f.ano, f.etapa, f.rede)
+   );
 ```
 
-Implementação: [`backend/ingestao/load.py`](../backend/ingestao/load.py). A tabela temporária é criada com
-`CREATE TEMP TABLE ... AS SELECT <colunas> FROM fato_indicador WITH NO DATA` (mesmos tipos, sem restrições)
-e preenchida por `COPY`. Como a comparação usa `EXCLUDED`, que já vem convertido para `numeric(16,4)`, uma
-diferença abaixo da 4ª casa decimal não conta como mudança.
+Implementação:
+- [`backend/ingestao/load.py`](../backend/ingestao/load.py) tem esses dois comandos, exatamente como acima, e
+  o `execucao_registrada`, que abre a transação e registra a execução como SUCESSO ou FALHA.
+- [`backend/ingestao/sql.py`](../backend/ingestao/sql.py) tem as operações genéricas, que servem para qualquer
+  tabela: criar a tabela temporária (`CREATE TEMP TABLE ... AS SELECT <colunas> FROM <tabela> WITH NO DATA`,
+  com os mesmos tipos e sem restrições), enviar um DataFrame por `COPY`, ler o `RETURNING (xmax = 0)` e fazer
+  o upsert por chave usado nas tabelas geográficas.
+
+Como a comparação usa `EXCLUDED`, que já vem convertido para `numeric(16,4)`, uma diferença abaixo da 4ª
+casa decimal não conta como mudança.
 
 - `RETURNING (xmax = 0)` diz, linha a linha, se o PostgreSQL inseriu (`true`) ou atualizou (`false`); as linhas
   barradas pelo `WHERE` não retornam e contam como **inalteradas** (= lidas válidas − inseridas − atualizadas).

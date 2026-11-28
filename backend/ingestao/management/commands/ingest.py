@@ -7,12 +7,12 @@ Exemplos:
     python manage.py ingest --fonte tdi --dry-run   # só extract + transform, sem gravar
     python manage.py ingest --forcar                # recarrega mesmo os arquivos que não mudaram
 
-Cada entrada (arquivo ou lote) vira uma linha em `execucao_etl`. Uma entrada cujo hash já foi carregado com
-sucesso é pulada (IGNORADO). Uma entrada que falha não interrompe as outras; o comando termina com erro no fim,
-para que um agendador perceba a falha.
+Para cada entrada (arquivo ou lote): extract → transform → load, e uma linha em `execucao_etl`.
+- Entrada com o mesmo hash de uma carga bem-sucedida é pulada (IGNORADO), a menos que se use --forcar.
+- Uma entrada de fatos que falha não interrompe as outras, mas o comando termina com erro, para que um
+  agendador perceba. Já uma falha nas localidades interrompe tudo, porque os fatos dependem dos municípios.
 """
 
-import logging
 from collections import Counter
 
 from django.conf import settings
@@ -22,8 +22,7 @@ from core.models import Municipio
 from ingestao import fontes, load
 from ingestao.extract import ErroDownload, extrair
 from ingestao.transform import ibge, transformar
-
-logger = logging.getLogger("ingestao")
+from ingestao.transform.comum import Resultado
 
 
 class Command(BaseCommand):
@@ -37,43 +36,69 @@ class Command(BaseCommand):
         parser.add_argument("--atualizar-cache", action="store_true", help="baixa de novo mesmo com cache")
 
     def handle(self, *args, **opts):
-        self.opts = opts
-        self.falhas = []
+        self.dry_run = opts["dry_run"]
+        self.forcar = opts["forcar"]
+        self.atualizar_cache = opts["atualizar_cache"]
+
         pedidos = opts["fonte"] or fontes.CONJUNTOS
-        # mantém a ordem de CONJUNTOS (localidades primeiro), qualquer que seja a ordem pedida
-        conjuntos = [c for c in fontes.CONJUNTOS if c in pedidos]
+        if "localidades" in pedidos:
+            try:
+                self._processar_localidades()
+            except CommandError:
+                raise
+            except Exception as erro:
+                raise CommandError(f"falha nas localidades, carga interrompida: {erro}") from erro
 
-        if "localidades" in conjuntos or opts["dry_run"]:
-            localidades = self._localidades(carregar="localidades" in conjuntos)
-        validos = localidades.codigos if opts["dry_run"] else self._municipios_no_banco()
-
-        for conjunto in conjuntos:
-            if conjunto == "localidades":
+        municipios_validos = self._municipios_validos()
+        falhas = []
+        for conjunto in fontes.CONJUNTOS:
+            if conjunto == "localidades" or conjunto not in pedidos:
                 continue
             for entrada in fontes.entradas(conjunto, opts["ano"]):
-                self._processar(entrada, validos)
+                try:
+                    self._processar_fatos(entrada, municipios_validos)
+                except Exception as erro:
+                    falhas.append(entrada.nome)
+                    self.stdout.write(self.style.ERROR(f"[{entrada.nome}] FALHA: {erro}"))
 
-        if self.falhas:
-            raise CommandError(f"{len(self.falhas)} entrada(s) falharam: {', '.join(self.falhas)}")
+        if falhas:
+            raise CommandError(f"{len(falhas)} entrada(s) falharam: {', '.join(falhas)}")
 
     # ------------------------------------------------------------ localidades
 
-    def _localidades(self, carregar: bool) -> ibge.Localidades:
+    def _processar_localidades(self) -> None:
+        entrada, hash_entrada, localidades = self._ler_localidades()
+        self.stdout.write(
+            f"[{entrada.nome}] {len(localidades.mesorregioes)} mesorregiões, "
+            f"{len(localidades.microrregioes)} microrregiões, {len(localidades.municipios)} municípios "
+            f"({localidades.municipios['area_km2'].notna().sum()} com área), "
+            f"{len(localidades.rejeitados)} rejeitados"
+        )
+        if self.dry_run or self._pular_se_nao_mudou(entrada, hash_entrada):
+            return
+
+        with load.execucao_registrada(entrada.fonte, entrada.nome, hash_entrada) as execucao:
+            contagens = load.carregar_localidades(execucao, localidades)
+
+        self._escrever_sucesso(entrada, execucao)
+        for tabela, contagem in contagens.items():
+            self.stdout.write(f"    {tabela:13s} {contagem}")
+
+    def _ler_localidades(self) -> tuple[fontes.Entrada, str, ibge.Localidades]:
         (entrada,) = fontes.entradas("localidades")
         caminhos, hash_entrada = self._extrair(entrada)
         localidades = ibge.transformar_localidades(caminhos["municipios"], caminhos["censo"])
-        if carregar:
-            self.stdout.write(
-                f"[{entrada.nome}] {len(localidades.mesorregioes)} mesorregiões, "
-                f"{len(localidades.microrregioes)} microrregiões, {len(localidades.municipios)} municípios "
-                f"({localidades.municipios['area_km2'].notna().sum()} com área), "
-                f"{len(localidades.rejeitados)} rejeitados"
-            )
-            if not self.opts["dry_run"]:
-                self._carregar(entrada, hash_entrada, lambda ex: load.carregar_localidades(ex, localidades))
-        return localidades
+        return entrada, hash_entrada, localidades
 
-    def _municipios_no_banco(self) -> set[int]:
+    def _municipios_validos(self) -> set[int]:
+        """Códigos contra os quais os fatos são validados.
+
+        Na carga, vale a tabela `municipio` do banco (é a FK dos fatos). No dry-run, que não depende do banco,
+        vale o arquivo de localidades.
+        """
+        if self.dry_run:
+            _, _, localidades = self._ler_localidades()
+            return localidades.codigos
         codigos = set(Municipio.objects.values_list("codigo_ibge", flat=True))
         if not codigos:
             raise CommandError("tabela de municípios vazia: rode antes `manage.py ingest --fonte localidades`")
@@ -81,56 +106,54 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------ fatos
 
-    def _processar(self, entrada: fontes.Entrada, validos: set[int]) -> None:
+    def _processar_fatos(self, entrada: fontes.Entrada, municipios_validos: set[int]) -> None:
         caminhos, hash_entrada = self._extrair(entrada)
 
-        def transformar_e_relatar():
-            resultado = transformar(entrada, caminhos, validos)
-            self._relatar(entrada, hash_entrada, resultado)
-            return resultado
+        if self.dry_run:
+            self._escrever_transform(entrada, hash_entrada, transformar(entrada, caminhos, municipios_validos))
+            return
+        if self._pular_se_nao_mudou(entrada, hash_entrada):
+            return
 
-        if self.opts["dry_run"]:
-            transformar_e_relatar()
-            return
-        # o transform roda dentro da carga, para que um erro de layout também fique registrado como FALHA
-        self._carregar(
-            entrada, hash_entrada,
-            lambda ex: load.carregar_fatos(ex, transformar_e_relatar(), entrada.anos_escopo),
-        )
+        # o transform roda dentro da execução para que um erro de layout também fique registrado como FALHA
+        with load.execucao_registrada(entrada.fonte, entrada.nome, hash_entrada) as execucao:
+            resultado = transformar(entrada, caminhos, municipios_validos)
+            self._escrever_transform(entrada, hash_entrada, resultado)
+            load.carregar_fatos(execucao, resultado, entrada.anos_escopo)
 
-    def _carregar(self, entrada: fontes.Entrada, hash_entrada: str, carga) -> None:
-        if not self.opts["forcar"] and load.ja_carregado(entrada.nome, hash_entrada):
-            load.registrar_ignorado(entrada.fonte, entrada.nome, hash_entrada)
-            self.stdout.write(
-                f"[{entrada.nome}] sem mudança desde a última carga (hash {hash_entrada[:12]}…), ignorado"
-            )
-            return
-        try:
-            ex = load.executar(entrada.fonte, entrada.nome, hash_entrada, carga)
-        except Exception as erro:  # noqa: BLE001 — uma entrada com problema não deve parar as outras
-            self.falhas.append(entrada.nome)
-            self.stdout.write(self.style.ERROR(f"[{entrada.nome}] FALHA: {erro}"))
-            return
-        self.stdout.write(self.style.SUCCESS(
-            f"[{entrada.nome}] gravado (execução {ex.pk}): {ex.linhas_inseridas} inseridas, "
-            f"{ex.linhas_atualizadas} atualizadas, {ex.linhas_inalteradas} inalteradas, "
-            f"{ex.linhas_removidas} removidas, {ex.linhas_rejeitadas} rejeitadas"
-        ))
+        self._escrever_sucesso(entrada, execucao)
 
     # ------------------------------------------------------------ apoio
 
     def _extrair(self, entrada: fontes.Entrada):
         try:
-            return extrair(entrada, settings.DATA_RAW_DIR, self.opts["atualizar_cache"])
+            return extrair(entrada, settings.DATA_RAW_DIR, self.atualizar_cache)
         except ErroDownload as erro:
             raise CommandError(str(erro)) from erro
 
-    def _relatar(self, entrada, hash_entrada, resultado):
-        f = resultado.fatos
+    def _pular_se_nao_mudou(self, entrada: fontes.Entrada, hash_entrada: str) -> bool:
+        if self.forcar or not load.ja_carregado(entrada.nome, hash_entrada):
+            return False
+        load.registrar_ignorado(entrada.fonte, entrada.nome, hash_entrada)
+        self.stdout.write(f"[{entrada.nome}] sem mudança desde a última carga (hash {hash_entrada[:12]}…), ignorado")
+        return True
+
+    def _escrever_sucesso(self, entrada: fontes.Entrada, execucao) -> None:
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"[{entrada.nome}] gravado (execução {execucao.pk}): {execucao.linhas_inseridas} inseridas, "
+                f"{execucao.linhas_atualizadas} atualizadas, {execucao.linhas_inalteradas} inalteradas, "
+                f"{execucao.linhas_removidas} removidas, {execucao.linhas_rejeitadas} rejeitadas"
+            )
+        )
+
+    def _escrever_transform(self, entrada: fontes.Entrada, hash_entrada: str, resultado: Resultado) -> None:
+        """Resumo da limpeza: totais da entrada e, por indicador, anos, municípios e fatos."""
         self.stdout.write(f"[{entrada.nome}] sha256 {hash_entrada[:12]}… {resultado.resumo()}")
-        if f.empty:
+        fatos = resultado.fatos
+        if fatos.empty:
             return
-        por_indicador = f.groupby("indicador").agg(
+        por_indicador = fatos.groupby("indicador").agg(
             anos=("ano", lambda s: f"{s.min()}–{s.max()}"),
             municipios=("municipio_id", "nunique"),
             fatos=("valor", "size"),
@@ -141,7 +164,5 @@ class Command(BaseCommand):
                 f"    {indicador:24s} anos {linha.anos:9s} {linha.municipios:3d} municípios "
                 f"{linha.fatos:6d} fatos {int(linha.estimados):5d} estimados"
             )
-        if resultado.rejeitados:
-            motivos = Counter(r["motivo"] for r in resultado.rejeitados)
-            for motivo, n in motivos.most_common():
-                self.stdout.write(self.style.WARNING(f"    rejeitados: {n} × {motivo}"))
+        for motivo, n in Counter(r["motivo"] for r in resultado.rejeitados).most_common():
+            self.stdout.write(self.style.WARNING(f"    rejeitados: {n} × {motivo}"))

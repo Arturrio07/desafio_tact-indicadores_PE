@@ -51,9 +51,7 @@ def _inep_anual(prefixo_url: str, ano: int) -> Arquivo:
 
 
 ARQ_MUNICIPIOS = Arquivo("ibge/municipios_pe.json", f"{IBGE}/v1/localidades/estados/{UF_CODIGO}/municipios")
-ARQ_POP_ESTIMADA = Arquivo(
-    "ibge/sidra_6579_pop_estimada.json", f"{SIDRA}/t/6579/n6/in%20n3%20{UF_CODIGO}/v/9324/p/all"
-)
+ARQ_POP_ESTIMADA = Arquivo("ibge/sidra_6579_pop_estimada.json", f"{SIDRA}/t/6579/n6/in%20n3%20{UF_CODIGO}/v/9324/p/all")
 ARQ_CENSO_2022 = Arquivo("ibge/sidra_4714_censo2022.json", f"{SIDRA}/t/4714/n6/in%20n3%20{UF_CODIGO}/v/all/p/all")
 ARQ_PIB = Arquivo("ibge/sidra_5938_pib.json", f"{SIDRA}/t/5938/n6/in%20n3%20{UF_CODIGO}/v/37/p/all")
 ARQ_MALHA = Arquivo(
@@ -70,7 +68,9 @@ def entradas(conjunto: str, anos: list[int] | None = None) -> list[Entrada]:
     if conjunto == "localidades":
         return [
             Entrada(
-                conjunto, "IBGE", "localidades_pe",
+                conjunto,
+                "IBGE",
+                "localidades_pe",
                 {"municipios": ARQ_MUNICIPIOS, "censo": ARQ_CENSO_2022},
             )
         ]
@@ -96,14 +96,14 @@ def entradas(conjunto: str, anos: list[int] | None = None) -> list[Entrada]:
             for a in selecionados
         ]
     if conjunto == "populacao":
-        return [
-            Entrada(conjunto, "IBGE", "populacao_pe", {"estimada": ARQ_POP_ESTIMADA, "censo": ARQ_CENSO_2022})
-        ]
+        return [Entrada(conjunto, "IBGE", "populacao_pe", {"estimada": ARQ_POP_ESTIMADA, "censo": ARQ_CENSO_2022})]
     if conjunto == "pib":
         # o per capita precisa da população do mesmo ano, então a entrada inclui os arquivos de população
         return [
             Entrada(
-                conjunto, "IBGE", "pib_pe",
+                conjunto,
+                "IBGE",
+                "pib_pe",
                 {"pib": ARQ_PIB, "estimada": ARQ_POP_ESTIMADA, "censo": ARQ_CENSO_2022},
             )
         ]

@@ -25,17 +25,20 @@ CABECALHO = ["SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO", "REDE", "VL_OBSERVADO_2021
 
 
 def test_ideb_trata_cabecalho_marcadores_rodape_e_duplicatas(tmp_path):
-    caminho = _zip_xlsx(tmp_path, [
-        ["Índice de Desenvolvimento da Educação Básica - 2023", None, None, None, None, None],  # título
-        [None, None, None, None, "IDEB observado", None],                                        # cabeçalho mesclado
-        CABECALHO,                                                                               # nomes técnicos
-        ["PE", str(RECIFE), "Recife", "Pública", "4,9", "5.2"],        # vírgula decimal
-        ["PE", str(OLINDA), "Olinda", "Municipal", "-", "ND"],         # dois marcadores de ausência
-        ["PE", str(OLINDA), "Olinda", "Comunitária", "5.0", "5.1"],    # rede desconhecida
-        ["PE", str(RECIFE), "Recife", "Pública", "4,9", "5.2"],        # linha duplicada
-        ["SP", str(SAO_PAULO), "São Paulo", "Pública", "6.0", "6.1"],  # outra UF: fora do recorte
-        ["Fonte: MEC/Inep.", None, None, None, None, None],            # nota de rodapé
-    ])
+    caminho = _zip_xlsx(
+        tmp_path,
+        [
+            ["Índice de Desenvolvimento da Educação Básica - 2023", None, None, None, None, None],  # título
+            [None, None, None, None, "IDEB observado", None],  # cabeçalho mesclado
+            CABECALHO,  # nomes técnicos
+            ["PE", str(RECIFE), "Recife", "Pública", "4,9", "5.2"],  # vírgula decimal
+            ["PE", str(OLINDA), "Olinda", "Municipal", "-", "ND"],  # dois marcadores de ausência
+            ["PE", str(OLINDA), "Olinda", "Comunitária", "5.0", "5.1"],  # rede desconhecida
+            ["PE", str(RECIFE), "Recife", "Pública", "4,9", "5.2"],  # linha duplicada
+            ["SP", str(SAO_PAULO), "São Paulo", "Pública", "6.0", "6.1"],  # outra UF: fora do recorte
+            ["Fonte: MEC/Inep.", None, None, None, None, None],  # nota de rodapé
+        ],
+    )
 
     r = transformar_ideb(caminho, "AI", municipios_validos={RECIFE, OLINDA})
 
@@ -45,7 +48,9 @@ def test_ideb_trata_cabecalho_marcadores_rodape_e_duplicatas(tmp_path):
     assert r.ausentes == 2
     assert r.duplicatas_removidas == 2  # os dois anos da linha repetida
     assert sorted(rej["motivo"] for rej in r.rejeitados) == [
-        "duplicata da chave natural", "duplicata da chave natural", "rede desconhecida: 'Comunitária'",
+        "duplicata da chave natural",
+        "duplicata da chave natural",
+        "rede desconhecida: 'Comunitária'",
     ]
     assert r.linhas_lidas == 4  # só as linhas de PE (SP e rodapé ficam de fora sem virar rejeição)
 

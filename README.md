@@ -21,7 +21,8 @@ python manage.py ingest --forcar             # reprocessa tudo; dados iguais sae
 python manage.py ingest --fonte rendimento --ano 2019 --dry-run   # só mostra a limpeza, sem gravar
 
 pytest                                       # testes de limpeza e de idempotência da carga
-ruff check .
+ruff check .                                 # lint
+ruff format .                                # formatação (o CI roda `ruff format --check .`)
 ```
 
 Cada execução fica registrada na tabela `execucao_etl` (hash, contagens, status), as linhas rejeitadas vão para

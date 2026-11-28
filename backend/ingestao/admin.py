@@ -6,8 +6,15 @@ from .models import ExecucaoETL, RegistroRejeitado
 @admin.register(ExecucaoETL)
 class ExecucaoETLAdmin(admin.ModelAdmin):
     list_display = [
-        "iniciado_em", "arquivo", "status", "linhas_lidas", "linhas_inseridas",
-        "linhas_atualizadas", "linhas_inalteradas", "linhas_removidas", "linhas_rejeitadas",
+        "iniciado_em",
+        "arquivo",
+        "status",
+        "linhas_lidas",
+        "linhas_inseridas",
+        "linhas_atualizadas",
+        "linhas_inalteradas",
+        "linhas_removidas",
+        "linhas_rejeitadas",
     ]
     list_filter = ["status", "fonte"]
 

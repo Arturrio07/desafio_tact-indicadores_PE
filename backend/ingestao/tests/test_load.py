@@ -12,6 +12,7 @@ from core.models import Municipio
 from indicadores.models import FatoIndicador
 from ingestao import load
 from ingestao.models import ExecucaoETL, RegistroRejeitado
+from ingestao.sql import Contagem
 from ingestao.transform.comum import Resultado
 from ingestao.transform.ibge import Localidades
 
@@ -26,17 +27,25 @@ def _localidades(nome_recife="Recife"):
         ufs=pd.DataFrame([{"codigo_ibge": 26, "sigla": "PE", "nome": "Pernambuco", "regiao_id": 2}]),
         mesorregioes=pd.DataFrame([{"codigo_ibge": 2605, "nome": "Metropolitana de Recife", "uf_id": 26}]),
         microrregioes=pd.DataFrame([{"codigo_ibge": 26017, "nome": "Recife", "mesorregiao_id": 2605}]),
-        municipios=pd.DataFrame([
-            {"codigo_ibge": RECIFE, "nome": nome_recife, "microrregiao_id": 26017, "area_km2": 218.843},
-            {"codigo_ibge": OLINDA, "nome": "Olinda", "microrregiao_id": 26017, "area_km2": float("nan")},
-        ]),
+        municipios=pd.DataFrame(
+            [
+                {"codigo_ibge": RECIFE, "nome": nome_recife, "microrregiao_id": 26017, "area_km2": 218.843},
+                {"codigo_ibge": OLINDA, "nome": "Olinda", "microrregiao_id": 26017, "area_km2": float("nan")},
+            ]
+        ),
         rejeitados=[],
     )
 
 
+def _carregar_localidades(localidades, hash_="h0"):
+    with load.execucao_registrada("IBGE", "localidades_teste", hash_) as execucao:
+        load.carregar_localidades(execucao, localidades)
+    return execucao
+
+
 @pytest.fixture
 def municipios():
-    load.executar("IBGE", "localidades_teste", "h0", lambda ex: load.carregar_localidades(ex, _localidades()))
+    _carregar_localidades(_localidades())
 
 
 def _resultado(linhas, rejeitados=None):
@@ -54,8 +63,11 @@ IDEB = [
 ]
 
 
-def _carregar(resultado, hash_="h1"):
-    return load.executar("INEP", "ideb_teste", hash_, lambda ex: load.carregar_fatos(ex, resultado))
+def _carregar(resultado, hash_="h1", arquivo="ideb_teste", fonte="INEP", anos_escopo=None):
+    """Mesmo fluxo do comando `ingest`: abre a execução, carrega os fatos, fecha a execução."""
+    with load.execucao_registrada(fonte, arquivo, hash_) as execucao:
+        load.carregar_fatos(execucao, resultado, anos_escopo)
+    return execucao
 
 
 def _contagens(ex):
@@ -66,14 +78,27 @@ def test_localidades_idempotente_e_atualiza_so_o_que_mudou(municipios):
     assert Municipio.objects.get(pk=RECIFE).area_km2 == Decimal("218.843")
     assert Municipio.objects.get(pk=OLINDA).area_km2 is None  # NaN do pandas vira NULL
 
-    igual = load.executar("IBGE", "localidades_teste", "h0", lambda ex: load.carregar_localidades(ex, _localidades()))
+    igual = _carregar_localidades(_localidades())
     assert (igual.linhas_inseridas, igual.linhas_atualizadas, igual.linhas_inalteradas) == (0, 0, 6)
 
-    renomeado = load.executar(
-        "IBGE", "localidades_teste", "h0b", lambda ex: load.carregar_localidades(ex, _localidades("Recife (PE)"))
-    )
+    renomeado = _carregar_localidades(_localidades("Recife (PE)"), hash_="h0b")
     assert (renomeado.linhas_inseridas, renomeado.linhas_atualizadas) == (0, 1)
     assert Municipio.objects.get(pk=RECIFE).nome == "Recife (PE)"
+
+
+def test_localidades_informa_a_contagem_de_cada_tabela(municipios):
+    with load.execucao_registrada("IBGE", "localidades_teste", "h0c") as execucao:
+        contagens = load.carregar_localidades(execucao, _localidades("Recife (PE)"))
+
+    assert list(contagens) == ["regiao", "uf", "mesorregiao", "microrregiao", "municipio"]
+    assert contagens["municipio"] == Contagem(inseridas=0, atualizadas=1, inalteradas=1)
+    assert contagens["regiao"] == Contagem(inalteradas=1)
+
+
+def test_contagem_soma_campo_a_campo():
+    total = Contagem(1, 2, 3, 4) + Contagem(10, 20, 30, 40)
+    assert total == Contagem(11, 22, 33, 44)
+    assert str(total) == "11 inseridas, 22 atualizadas, 33 inalteradas, 44 removidas"
 
 
 def test_mesma_carga_duas_vezes_nao_altera_nada(municipios):
@@ -106,11 +131,15 @@ def test_diferenca_abaixo_da_precisao_da_coluna_nao_conta_como_mudanca(municipio
 
 def test_valor_que_sumiu_da_fonte_e_removido_no_escopo_da_entrada(municipios):
     _carregar(_resultado(IDEB))
-    pop = load.executar("IBGE", "pop_teste", "p1", lambda ex: load.carregar_fatos(ex, _resultado([
-        {"municipio_id": RECIFE, "indicador": "populacao", "ano": 2023, "valor": 1_500_000,
-         "etapa": "GERAL", "rede": "TOTAL"},
-    ])))
-    assert pop.linhas_inseridas == 1
+    populacao = {
+        "municipio_id": RECIFE,
+        "indicador": "populacao",
+        "ano": 2023,
+        "valor": 1_500_000,
+        "etapa": "GERAL",
+        "rede": "TOTAL",
+    }
+    assert _carregar(_resultado([populacao]), arquivo="pop_teste", fonte="IBGE").linhas_inseridas == 1
 
     ex = _carregar(_resultado(IDEB[1:]), hash_="h2")  # Recife 2021 não veio mais
 
@@ -125,9 +154,7 @@ def _taxa(municipio, ano, valor):
 
 
 def _carregar_anual(linhas, ano, hash_):
-    return load.executar(
-        "INEP", f"rend_{ano}", hash_, lambda ex: load.carregar_fatos(ex, _resultado(linhas), anos_escopo=[ano])
-    )
+    return _carregar(_resultado(linhas), hash_, arquivo=f"rend_{ano}", anos_escopo=[ano])
 
 
 def test_arquivo_anual_so_remove_dentro_do_proprio_ano(municipios):
@@ -138,7 +165,9 @@ def test_arquivo_anual_so_remove_dentro_do_proprio_ano(municipios):
 
     assert _contagens(ex) == (0, 0, 1, 1)
     assert set(FatoIndicador.objects.values_list("municipio_id", "ano")) == {
-        (RECIFE, 2022), (OLINDA, 2022), (RECIFE, 2023),  # o arquivo de 2023 não apaga 2022
+        (RECIFE, 2022),
+        (OLINDA, 2022),
+        (RECIFE, 2023),  # o arquivo de 2023 não apaga 2022
     }
 
 
@@ -158,8 +187,9 @@ def test_entrada_sem_fatos_e_recusada_para_nao_apagar_dados(municipios):
 
 def test_falha_desfaz_tudo_e_fica_registrada(municipios):
     rejeitado = {"linha_origem": 7, "motivo": "valor não numérico", "dados": {"VL": "abc"}}
-    ruim = _resultado([*IDEB, {"municipio_id": RECIFE, "indicador": "nao_existe", "ano": 2023, "valor": 1}],
-                      rejeitados=[rejeitado])
+    ruim = _resultado(
+        [*IDEB, {"municipio_id": RECIFE, "indicador": "nao_existe", "ano": 2023, "valor": 1}], rejeitados=[rejeitado]
+    )
 
     with pytest.raises(load.ErroCarga, match="fora do catálogo: nao_existe"):
         _carregar(ruim)

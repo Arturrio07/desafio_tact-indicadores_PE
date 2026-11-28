@@ -3,6 +3,11 @@ line-length = 120
 target-version = "py312"
 extend-exclude = ["*/migrations/*"]
 
+# `ruff format .` formata; `ruff format --check .` falha se algo estiver fora do padrão (usado no CI).
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "DJ"]
 

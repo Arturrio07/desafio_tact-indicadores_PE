@@ -26,11 +26,25 @@ class ErroLayout(Exception):
 # (é o caso do arquivo de 2019). Igual ao publicado de 2020 em diante: 7 colunas de identificação e,
 # para cada taxa (1 aprovação, 2 reprovação, 3 abandono), 18 colunas de etapa/série.
 _SERIES_RENDIMENTO = [
-    "FUN", "FUN_AI", "FUN_AF", *[f"FUN_0{i}" for i in range(1, 10)],
-    "MED", "MED_01", "MED_02", "MED_03", "MED_04", "MED_NS",
+    "FUN",
+    "FUN_AI",
+    "FUN_AF",
+    *[f"FUN_0{i}" for i in range(1, 10)],
+    "MED",
+    "MED_01",
+    "MED_02",
+    "MED_03",
+    "MED_04",
+    "MED_NS",
 ]
 LAYOUT_RENDIMENTO = [
-    "NU_ANO_CENSO", "NO_REGIAO", "SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO", "NO_CATEGORIA", "NO_DEPENDENCIA",
+    "NU_ANO_CENSO",
+    "NO_REGIAO",
+    "SG_UF",
+    "CO_MUNICIPIO",
+    "NO_MUNICIPIO",
+    "NO_CATEGORIA",
+    "NO_DEPENDENCIA",
     *[f"{taxa}_CAT_{serie}" for taxa in (1, 2, 3) for serie in _SERIES_RENDIMENTO],
 ]
 
@@ -130,16 +144,25 @@ def _derreter(
                         rejeicao(numero_linha, "valor não numérico", _dados_originais(linha, coluna, extras))
                     )
                 continue
-            registros.append({
-                "municipio_id": codigo, "indicador": indicador, "ano": ano, "etapa": etapa, "rede": rede,
-                "valor": valor, "estimado": False,
-                "_linha": numero_linha, "_dados": _dados_originais(linha, coluna, extras),
-            })
+            registros.append(
+                {
+                    "municipio_id": codigo,
+                    "indicador": indicador,
+                    "ano": ano,
+                    "etapa": etapa,
+                    "rede": rede,
+                    "valor": valor,
+                    "estimado": False,
+                    "_linha": numero_linha,
+                    "_dados": _dados_originais(linha, coluna, extras),
+                }
+            )
 
     return finalizar(registros, rejeitados, len(df), ausentes, municipios_validos)
 
 
 # ---------------------------------------------------------------- IDEB
+
 
 def transformar_ideb(caminho: Path, etapa: str, municipios_validos: set[int] | None = None) -> Resultado:
     """IDEB observado de uma etapa (AI, AF ou EM), série completa contida no arquivo.
@@ -150,9 +173,7 @@ def transformar_ideb(caminho: Path, etapa: str, municipios_validos: set[int] | N
     if "REDE" not in df.columns:
         raise ErroLayout(f"{caminho.name}: coluna REDE ausente")
     colunas = {
-        c: ("ideb", int(m.group(1)), etapa)
-        for c in df.columns
-        if (m := re.fullmatch(r"VL_OBSERVADO_(\d{4})", str(c)))
+        c: ("ideb", int(m.group(1)), etapa) for c in df.columns if (m := re.fullmatch(r"VL_OBSERVADO_(\d{4})", str(c)))
     }
     if not colunas:
         raise ErroLayout(f"{caminho.name}: nenhuma coluna VL_OBSERVADO_<ano>")
@@ -172,8 +193,13 @@ def _censo_escolar(df: pd.DataFrame, colunas: dict, ano: int, municipios_validos
             raise ErroLayout(f"coluna {c} ausente")
     total = df[df["NO_CATEGORIA"].astype(str).str.strip().eq("Total")]
     return _derreter(
-        total, colunas, "NO_DEPENDENCIA", ["NU_ANO_CENSO", "NO_CATEGORIA", "NO_DEPENDENCIA"],
-        ano_esperado_col="NU_ANO_CENSO", ano_esperado=ano, municipios_validos=municipios_validos,
+        total,
+        colunas,
+        "NO_DEPENDENCIA",
+        ["NU_ANO_CENSO", "NO_CATEGORIA", "NO_DEPENDENCIA"],
+        ano_esperado_col="NU_ANO_CENSO",
+        ano_esperado=ano,
+        municipios_validos=municipios_validos,
     )
 
 
