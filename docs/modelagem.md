@@ -55,6 +55,7 @@ erDiagram
         varchar codigo UK "slug: ideb, taxa_abandono..."
         varchar nome
         text descricao
+        text calculo "como o valor e obtido: publicado pela fonte ou formula do ETL"
         varchar unidade "indice, %, pessoas, R$"
         varchar categoria "educacao, demografia, economia"
         boolean maior_melhor "nulo = neutro (populacao, PIB); orienta cores e rankings"

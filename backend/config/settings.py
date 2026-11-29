@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",  # unaccent na busca de municípios, ArrayAgg nos recortes
     # terceiros
     "rest_framework",
     "django_filters",
@@ -89,11 +90,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Diretório de cache dos arquivos brutos baixados pelo ETL (fora do git)
 DATA_RAW_DIR = Path(env("DATA_RAW_DIR", default=str(REPO_DIR / "data" / "raw")))
 
+# API somente leitura e pública: dados abertos do INEP e do IBGE, sem autenticação.
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    "PAGE_SIZE": 50,
+    "DEFAULT_PAGINATION_CLASS": "core.api.Paginacao",
+    "EXCEPTION_HANDLER": "core.api.tratar_excecao",
+    "UNAUTHENTICATED_USER": None,
+    "DEFAULT_AUTHENTICATION_CLASSES": [],
 }
 
 SPECTACULAR_SETTINGS = {

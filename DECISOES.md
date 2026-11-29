@@ -50,6 +50,27 @@ Ressalvas dessa leitura:
 Área (km²) e densidade demográfica do Censo 2022 entram como **atributos do município**, não como série,
 porque só existem para um ano.
 
+## 3.1. Nenhum indicador inventado; todo valor calculado mostra a conta
+
+Orientação da avaliação (29/11): não criar indicadores próprios, porque essa definição cabe à estatística
+oficial, e, quando algum valor for calculado no projeto, indicar como o cálculo é feito.
+
+- Os 8 indicadores são **oficiais** (INEP e IBGE). Os seis do INEP são gravados como publicados: o ETL limpa e
+  reorganiza, mas não recalcula nada.
+- Só dois valores são **calculados no ETL**, e os dois saem com `estimado` quando dependem de estimativa:
+  - **PIB per capita** = PIB a preços correntes (SIDRA 5938, mil R$) × 1000 ÷ população do mesmo ano. O SIDRA
+    publica o PIB municipal, não o per capita; a fórmula é a mesma que o IBGE usa.
+  - **População de 2023**, ano em que o IBGE não publicou população municipal: interpolação linear entre o
+    Censo 2022 e a estimativa de 2024 (`pop2022 + (pop2024 − pop2022) ÷ 2`), com `estimado=True`. Foi mantida
+    porque permite cruzar IDEB 2023 com PIB per capita 2023 no mesmo ano. Fica sinalizada em todo lugar, e
+    remover a interpolação deixaria esses dois valores vazios em 2023, sem quebrar mais nada.
+- Os **agregados regionais** (seção 4.1) também são cálculo do projeto.
+- **Onde a conta aparece:**
+  - o campo `calculo` do catálogo (`indicadores/catalogo.py`), exposto em `/api/indicadores/`;
+  - o `estimado` de cada valor na série, no ranking e no detalhe do município;
+  - nos agregados, o `metodo`, a `descricao_metodo` e a cobertura (`municipios_com_dado` / `municipios_total`).
+- **Garantia por teste:** um teste falha se algum indicador do catálogo ficar sem `calculo`.
+
 ## 4. Fontes e problemas encontrados nos dados
 
 | Problema | Onde | Tratamento no ETL |
@@ -127,3 +148,22 @@ Resumo das decisões. O diagrama e os detalhes estão em [`docs/modelagem.md`](d
 | Front | React + Vite + TypeScript + TanStack Query + ECharts + Tailwind | ECharts faz o mapa coroplético e os gráficos com uma só biblioteca; o TanStack Query cuida de cache e estados de carregamento |
 | Infra | Docker Compose | o avaliador sobe tudo com um comando |
 | Qualidade | pytest-django, Ruff, ESLint | testes de limpeza e de idempotência; lint no CI |
+
+## 7. API
+
+Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/docs/` (Swagger).
+
+- **Indicador identificado pelo código** (`/api/indicadores/ideb/serie/`), não pelo id: o código é estável entre
+  cargas e é o mesmo usado pelo ETL; o id é detalhe do banco.
+- **Recorte padrão.** Sem `rede`, a API usa `PUBLICA` (a única comum a todos os indicadores do INEP) ou a única
+  rede do indicador (`TOTAL` no IBGE). Sem `etapa`, usa a única etapa do indicador; se houver várias, responde
+  400 dizendo quais existem, em vez de escolher uma em silêncio.
+- **Ranking com os melhores primeiro**, conforme `maior_melhor` do catálogo (abandono e distorção em ordem
+  crescente). Empates dividem a posição (`RANK()` do PostgreSQL). Sem `ano`, usa o último ano com dado.
+- **Agregados sem `ano`** devolvem a série de todos os anos, para o gráfico de evolução regional.
+- **Erros num formato único**: `{"erro": {"status", "codigo", "mensagem", "detalhes"}}` para 400 e 404,
+  inclusive rota inexistente em `/api/`. Os parâmetros são validados por serializers, que também geram a
+  documentação dos parâmetros no Swagger.
+- **Somente leitura e sem autenticação**: os dados são abertos. CORS liberado só para a origem do front.
+- **Consultas fora das views** (`indicadores/consultas.py`): funções sem HTTP, testáveis e reaproveitáveis. Cada
+  rota faz de 2 a 5 consultas ao banco, sem N+1, e responde em menos de 50 ms com os 88 mil fatos.

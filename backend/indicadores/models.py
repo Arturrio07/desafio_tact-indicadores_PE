@@ -49,6 +49,9 @@ class Indicador(models.Model):
     codigo = models.SlugField(max_length=40, unique=True, help_text="Código estável usado pelo ETL e pela API")
     nome = models.CharField(max_length=120)
     descricao = models.TextField(blank=True)
+    calculo = models.TextField(
+        blank=True, help_text="Como o valor é obtido: publicado pela fonte sem recálculo, ou a fórmula aplicada no ETL"
+    )
     unidade = models.CharField(max_length=20, help_text="índice, %, pessoas, R$")
     categoria = models.CharField(max_length=20, choices=Categoria.choices)
     maior_melhor = models.BooleanField(

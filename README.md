@@ -20,12 +20,41 @@ python manage.py ingest                      # de novo: arquivos sem mudança s�
 python manage.py ingest --forcar             # reprocessa tudo; dados iguais saem como "inalteradas"
 python manage.py ingest --fonte rendimento --ano 2019 --dry-run   # só mostra a limpeza, sem gravar
 
-pytest                                       # testes de limpeza e de idempotência da carga
+python manage.py runserver                   # API em http://localhost:8000/api/ e Swagger em /api/docs/
+
+pytest                                       # testes de limpeza, de idempotência da carga e da API
 ruff check .                                 # lint
 ruff format .                                # formatação (o CI roda `ruff format --check .`)
 ```
 
 Cada execução fica registrada na tabela `execucao_etl` (hash, contagens, status), as linhas rejeitadas vão para
 `registro_rejeitado` com o motivo, e o detalhe vai para `logs/ingestao.log`. Ambas aparecem no admin do Django.
+
+## API
+
+Somente leitura, em JSON. A documentação interativa (Swagger) fica em `/api/docs/`.
+
+| Rota | Para quê | Parâmetros |
+|---|---|---|
+| `GET /api/municipios/` | lista paginada (50 por página, `?tamanho=` até 500) | `uf`, `mesorregiao`, `microrregiao`, `busca` (nome sem acento ou início do código IBGE) |
+| `GET /api/municipios/{codigo_ibge}/` | município com área e o valor mais recente de cada indicador × recorte | — |
+| `GET /api/indicadores/` | catálogo: descrição, **como cada valor é calculado** (`calculo`) e recortes com os anos disponíveis | `categoria` |
+| `GET /api/indicadores/{codigo}/serie/` | série temporal de um município | `municipio` (obrigatório), `etapa`, `rede` |
+| `GET /api/agregados/` | agregado por região, com o método de cálculo e a cobertura | `indicador`, `etapa`, `rede`, `nivel` (`mesorregiao`, `microrregiao`, `uf`), `ano` (sem ano: série) |
+| `GET /api/ranking/` | municípios ordenados, melhores primeiro | `indicador`, `etapa`, `rede`, `ano` (padrão: o último), `ordem`, `limite`, `mesorregiao` |
+
+```bash
+curl "localhost:8000/api/agregados/?indicador=ideb&etapa=AI&ano=2023"
+curl "localhost:8000/api/ranking/?indicador=taxa_abandono&etapa=EM&limite=10"
+```
+
+Os agregados regionais são **média simples dos municípios** (soma, na população) e não o valor oficial da
+região; a resposta diz isso em `descricao_metodo`. Valores interpolados ou derivados de estimativa vêm com
+`estimado: true`. Erros 400 e 404 seguem um formato único:
+
+```json
+{"erro": {"status": 400, "codigo": "parametro_invalido", "mensagem": "Parâmetros inválidos.",
+          "detalhes": {"etapa": ["informe a etapa de ideb: AF, AI, EM"]}}}
+```
 
 Decisões e modelagem: [`DECISOES.md`](DECISOES.md) e [`docs/modelagem.md`](docs/modelagem.md).

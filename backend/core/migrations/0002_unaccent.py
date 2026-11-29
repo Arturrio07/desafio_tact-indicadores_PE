@@ -1,0 +1,14 @@
+"""Cria a extensão `unaccent` do PostgreSQL, usada na busca de municípios por nome sem acento."""
+
+from django.contrib.postgres.operations import UnaccentExtension
+from django.db import migrations
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        ("core", "0001_initial"),
+    ]
+
+    operations = [
+        UnaccentExtension(),
+    ]

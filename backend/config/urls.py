@@ -1,23 +1,25 @@
-"""
-URL configuration for config project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/5.2/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
+"""Rotas: admin do Django, a API em /api/ e a documentação em /api/docs/ (Swagger)."""
 
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from rest_framework.routers import DefaultRouter
+
+from core.views import MunicipioViewSet
+from indicadores.views import AgregadosView, IndicadorViewSet, RankingView
+
+router = DefaultRouter()
+router.register("municipios", MunicipioViewSet)
+router.register("indicadores", IndicadorViewSet)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/", include(router.urls)),
+    path("api/agregados/", AgregadosView.as_view(), name="agregados"),
+    path("api/ranking/", RankingView.as_view(), name="ranking"),
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="docs"),
 ]
+
+# URL inexistente em /api/ responde no mesmo formato de erro da API (ver core/api.py).
+handler404 = "core.api.rota_inexistente"
