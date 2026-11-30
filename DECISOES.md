@@ -147,7 +147,7 @@ Resumo das decisões. O diagrama e os detalhes estão em [`docs/modelagem.md`](d
 | API | Django 5 + DRF + django-filter + drf-spectacular | filtros e paginação prontos, validação por serializers, documentação OpenAPI/Swagger automática |
 | Front | React + Vite + TypeScript + TanStack Query + ECharts + Tailwind | ECharts faz o mapa coroplético e os gráficos com uma só biblioteca; o TanStack Query cuida de cache e estados de carregamento |
 | Infra | Docker Compose | o avaliador sobe tudo com um comando |
-| Qualidade | pytest-django, Ruff, ESLint | testes de limpeza e de idempotência; lint no CI |
+| Qualidade | pytest-django, Ruff, Vitest, oxlint, Prettier | testes de limpeza, idempotência, API e regras do front; lint no CI. O template atual do Vite traz o oxlint no lugar do ESLint (mesmas regras de React, mais rápido) |
 
 ## 7. API
 
@@ -167,3 +167,37 @@ Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/
 - **Somente leitura e sem autenticação**: os dados são abertos. CORS liberado só para a origem do front.
 - **Consultas fora das views** (`indicadores/consultas.py`): funções sem HTTP, testáveis e reaproveitáveis. Cada
   rota faz de 2 a 5 consultas ao banco, sem N+1, e responde em menos de 50 ms com os 88 mil fatos.
+
+## 8. Dashboard
+
+- **Organizado pela pergunta central** (seção 1). A análise **educação × PIB per capita** traz:
+  - a dispersão dos municípios;
+  - a correlação de Spearman, com a leitura em palavras e o sentido (no abandono, subir é piorar);
+  - os municípios que "fazem mais com menos": PIB per capita abaixo da mediana e resultado melhor que a mediana.
+
+  Spearman, e não Pearson, porque o PIB per capita tem extremos (polos industriais) que dominariam uma
+  correlação linear. O eixo do PIB é logarítmico pelo mesmo motivo. Quando o ano do indicador não tem PIB
+  publicado (o último é 2023), a análise usa o ano mais recente até ele e diz isso na tela.
+- **A conta sempre visível.** A orientação da seção 3.1 aparece em quatro lugares:
+  - o cartão "Como é calculado" acompanha o indicador em todas as telas;
+  - as médias regionais dizem que são média simples, e não o índice oficial;
+  - os valores estimados têm selo próprio, e no gráfico de evolução aparecem como pontos vazados;
+  - a página Metodologia reúne tudo.
+- **Uma consulta alimenta quatro blocos.** O ranking completo do recorte (`limite=500`) é o dado do mapa, da
+  tabela, dos destaques e da dispersão. Assim os números batem entre si, e a tela faz poucas chamadas.
+- **Filtros na URL.** Uma visão pode ser compartilhada por link. A regra que transforma a URL numa combinação
+  com dados (`resolverFiltros`) é uma função pura, testada à parte. Quando a URL pede algo que não existe,
+  ela cai no padrão (IDEB, anos iniciais, rede pública, último ano), em vez de mostrar uma tela vazia.
+- **Cores com função.**
+  - O mapa usa um só tom (azul), do claro ao escuro: é magnitude, e não categoria.
+  - A dispersão usa a forma "ênfase": o grupo em destaque em cor, os demais em cinza.
+  - A série temporal tem no máximo 3 linhas, com legenda e o nome no fim de cada linha.
+  - A paleta foi validada para daltonismo nos modos claro e escuro.
+  - No escuro, a escala do mapa inverte: o maior valor fica mais claro.
+- **Malha simplificada uma vez** (`frontend/scripts/preparar-malha.mjs`): as coordenadas são arredondadas em
+  3 casas (~100 m) e o arquivo cai de 223 KB para 184 KB. Fernando de Noronha, a ~350 km da costa, é deslocado
+  e ampliado para perto do litoral, como nos mapas oficiais de PE; o mapa avisa isso.
+- **Estados de carregamento sem piscar.** Ao trocar de filtro, a tela anterior continua visível, esmaecida,
+  até os dados novos chegarem (`placeholderData` do TanStack Query).
+- **ECharts em pacote separado** (só os módulos usados). O código do app tem 36 KB, e o ECharts fica no cache
+  do navegador entre versões.

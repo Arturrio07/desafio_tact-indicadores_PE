@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+/*
+ * Cores do dashboard. Os valores ficam só aqui (CSS) e em src/tema/cores.ts (gráficos do ECharts, que
+ * precisam do hex). O modo escuro segue o sistema operacional.
+ */
+:root {
+  color-scheme: light;
+  --pagina: #f6f7f9;
+  --superficie: #ffffff;
+  --texto: #191919;
+  --texto-2: #5f6368;
+  --borda: rgba(11, 11, 11, 0.1);
+  --destaque: #1b64be;
+  --destaque-suave: #e8f1fc;
+  --aviso: #8a5a00;
+  --aviso-fundo: #fff6df;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --pagina: #0b0b0b;
+    --superficie: #191919;
+    --texto: #efefef;
+    --texto-2: #a3a3a3;
+    --borda: rgba(255, 255, 255, 0.1);
+    --destaque: #6aabf1;
+    --destaque-suave: #16273d;
+    --aviso: #f2c25b;
+    --aviso-fundo: #2b2310;
+  }
+}
+
+@theme inline {
+  --color-pagina: var(--pagina);
+  --color-superficie: var(--superficie);
+  --color-texto: var(--texto);
+  --color-texto-2: var(--texto-2);
+  --color-borda: var(--borda);
+  --color-destaque: var(--destaque);
+  --color-destaque-suave: var(--destaque-suave);
+  --color-aviso: var(--aviso);
+  --color-aviso-fundo: var(--aviso-fundo);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+body {
+  @apply bg-pagina text-texto font-sans antialiased;
+}
+
+/* números alinhados em colunas de tabela e nos eixos */
+.numeros-tabulares {
+  font-variant-numeric: tabular-nums;
+}

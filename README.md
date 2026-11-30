@@ -3,7 +3,7 @@ Plataforma de análise de indicadores educacionais (INEP) e demográficos (IBGE)
 
 ## Desenvolvimento (estado atual)
 
-Pré-requisitos: Docker e Python 3.12+.
+Pré-requisitos: Docker, Python 3.12+ e Node 20+.
 
 ```bash
 cp .env.example .env
@@ -25,6 +25,19 @@ python manage.py runserver                   # API em http://localhost:8000/api/
 pytest                                       # testes de limpeza, de idempotência da carga e da API
 ruff check .                                 # lint
 ruff format .                                # formatação (o CI roda `ruff format --check .`)
+```
+
+Dashboard, com a API rodando em outro terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev                                  # http://localhost:5173 (o /api vai para o Django pelo proxy do Vite)
+
+npm test                                     # testes (Vitest): estatística, formatação e filtros
+npm run lint                                 # lint (oxlint)
+npm run format:check                         # formatação (Prettier)
+npm run build                                # versão de produção em frontend/dist
 ```
 
 Cada execução fica registrada na tabela `execucao_etl` (hash, contagens, status), as linhas rejeitadas vão para
@@ -56,5 +69,22 @@ região; a resposta diz isso em `descricao_metodo`. Valores interpolados ou deri
 {"erro": {"status": 400, "codigo": "parametro_invalido", "mensagem": "Parâmetros inválidos.",
           "detalhes": {"etapa": ["informe a etapa de ideb: AF, AI, EM"]}}}
 ```
+
+## Dashboard
+
+- **Painel:**
+  - filtros de indicador, etapa, rede e ano, guardados na URL (um link copiado abre a mesma visão);
+  - destaques e mapa coroplético dos 185 municípios;
+  - "como é calculado" do indicador e médias por mesorregião;
+  - ranking (melhores/piores, ou a lista inteira);
+  - nos indicadores de educação, a análise **educação × PIB per capita**, com a correlação de Spearman e os
+    municípios que "fazem mais com menos".
+- **Município** (`/municipios/{codigo}`): área, população e PIB per capita, evolução do indicador comparada com
+  a média da mesorregião e a de PE, e um resumo de todos os indicadores de educação.
+- **Metodologia**: como cada número é obtido, como as médias regionais são calculadas e as ressalvas de
+  leitura (pandemia, Censo 2022, PIB ≠ renda).
+
+Valores interpolados ou derivados de estimativa aparecem com o selo "estimado". A interface segue o modo claro
+ou escuro do sistema e se adapta a telas de celular.
 
 Decisões e modelagem: [`DECISOES.md`](DECISOES.md) e [`docs/modelagem.md`](docs/modelagem.md).

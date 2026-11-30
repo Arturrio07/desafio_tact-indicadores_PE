@@ -1,0 +1,4 @@
+dist
+node_modules
+public/malha-pe.json
+package-lock.json
