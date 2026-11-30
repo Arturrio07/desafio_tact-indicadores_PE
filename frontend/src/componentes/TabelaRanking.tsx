@@ -13,15 +13,19 @@ interface Props {
   /** ranking completo, melhores primeiro (ou maiores, nos indicadores neutros) */
   itens: ItemRanking[]
   indicador: Indicador
+  /** na coluna estreita do painel (telas grandes), sem a coluna de mesorregião */
+  compacta?: boolean
 }
 
-export function TabelaRanking({ itens, indicador }: Props) {
+export function TabelaRanking({ itens, indicador, compacta = false }: Props) {
   const [lado, setLado] = useState<'topo' | 'fim'>('topo')
   const [completo, setCompleto] = useState(false)
 
   const neutro = indicador.maior_melhor === null
   const ordenados = lado === 'topo' ? itens : [...itens].reverse()
   const visiveis = completo ? ordenados : ordenados.slice(0, QUANTIDADE_INICIAL)
+  // a mesorregião aparece em telas a partir de "sm"; no modo compacto, some de novo em "lg" (coluna estreita)
+  const colunaMesorregiao = compacta ? 'hidden sm:table-cell lg:hidden' : 'hidden sm:table-cell'
 
   return (
     <div>
@@ -39,7 +43,7 @@ export function TabelaRanking({ itens, indicador }: Props) {
           <tr className="border-b border-borda text-left text-xs text-texto-2">
             <th className="py-1.5 pr-2 font-medium">#</th>
             <th className="py-1.5 pr-2 font-medium">Município</th>
-            <th className="hidden py-1.5 pr-2 font-medium sm:table-cell">Mesorregião</th>
+            <th className={`py-1.5 pr-2 font-medium ${colunaMesorregiao}`}>Mesorregião</th>
             <th className="py-1.5 text-right font-medium">
               {indicador.unidade === 'índice' ? 'Valor' : indicador.unidade}
             </th>
@@ -57,7 +61,7 @@ export function TabelaRanking({ itens, indicador }: Props) {
                   {item.municipio.nome}
                 </Link>
               </td>
-              <td className="hidden py-1.5 pr-2 text-texto-2 sm:table-cell">{item.mesorregiao}</td>
+              <td className={`py-1.5 pr-2 text-texto-2 ${colunaMesorregiao}`}>{item.mesorregiao}</td>
               <td className="py-1.5 text-right">
                 {formatarValor(item.valor, indicador)}
                 {item.estimado && <SeloEstimado />}

@@ -8,7 +8,7 @@ import { useRanking } from '../api/consultas'
 import type { Indicador, ItemRanking } from '../api/tipos'
 import { anoMaisProximo, type Filtros } from '../filtros'
 import { descreverCorrelacao, mediana, spearman } from '../utils/estatistica'
-import { formatarValor } from '../utils/formato'
+import { formatarValor, nomeNaFrase } from '../utils/formato'
 import { Cartao } from './Cartao'
 import { Carregando, Falha, SemDados } from './Estado'
 import { GraficoDispersao, type PontoDispersao } from './graficos/GraficoDispersao'
@@ -88,54 +88,60 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
       }. Clique num ponto para abrir o município.`}
       atualizando={rankingPib.isPlaceholderData}
     >
-      <div className="mb-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div className="rounded-lg bg-destaque-suave p-3">
-          <p className="text-xs font-medium text-destaque">Correlação de Spearman</p>
-          <p className="mt-1">
-            <span className="text-xl font-semibold">ρ = {rhoTexto}</span> · {descreverCorrelacao(rho)} entre
-            PIB per capita e {indicador.nome.toLowerCase()} em {pares.length} municípios.{' '}
-            {lerSentido(rho, indicador)}
-          </p>
+      {/* gráfico à esquerda; a leitura dos números ao lado, na mesma altura */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <GraficoDispersao
+            pontos={pontos}
+            indicadorX={pib}
+            indicadorY={indicador}
+            medianaX={medianaX}
+            medianaY={medianaY}
+            rotuloDestaque="Fazem mais com menos"
+            aoClicarMunicipio={(codigo) => navegar(`/municipios/${codigo}`)}
+          />
         </div>
-        <div className="rounded-lg bg-destaque-suave p-3">
-          <p className="text-xs font-medium text-destaque">Fazem mais com menos</p>
-          <p className="mt-1">
-            <span className="text-xl font-semibold">{destacados.length}</span> municípios com PIB per capita
-            abaixo da mediana e resultado melhor que a mediana.
+
+        <div className="space-y-3 text-sm">
+          <div className="rounded-lg bg-destaque-suave p-3">
+            <p className="text-xs font-medium text-destaque">Correlação de Spearman</p>
+            <p className="mt-1">
+              <span className="text-xl font-semibold">ρ = {rhoTexto}</span> · {descreverCorrelacao(rho)} entre
+              PIB per capita e {nomeNaFrase(indicador.nome)} em {pares.length} municípios.{' '}
+              {lerSentido(rho, indicador)}
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-destaque-suave p-3">
+            <p className="text-xs font-medium text-destaque">Fazem mais com menos</p>
+            <p className="mt-1">
+              <span className="text-xl font-semibold">{destacados.length}</span> municípios com PIB per capita
+              abaixo da mediana e resultado melhor que a mediana.
+            </p>
+            {exemplos.length > 0 && (
+              <>
+                <p className="mt-2 text-xs text-texto-2">Melhores resultados entre eles:</p>
+                <ol className="mt-1 space-y-0.5">
+                  {exemplos.map((ponto) => (
+                    <li key={ponto.codigo} className="flex justify-between gap-2">
+                      <Link to={`/municipios/${ponto.codigo}`} className="underline hover:text-destaque">
+                        {ponto.nome}
+                      </Link>
+                      <span className="numeros-tabulares">{formatarValor(ponto.y, indicador)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </div>
+
+          <p className="text-xs text-texto-2">
+            PIB per capita mede a produção do município, não a renda das famílias: polos industriais (Ipojuca,
+            Goiana) aparecem muito à direita sem que a população seja mais rica. Por isso a correlação usada é
+            a de Spearman, que compara posições e não se deixa levar por esses extremos.
           </p>
         </div>
       </div>
-
-      <GraficoDispersao
-        pontos={pontos}
-        indicadorX={pib}
-        indicadorY={indicador}
-        medianaX={medianaX}
-        medianaY={medianaY}
-        rotuloDestaque="Fazem mais com menos"
-        aoClicarMunicipio={(codigo) => navegar(`/municipios/${codigo}`)}
-      />
-
-      {exemplos.length > 0 && (
-        <p className="mt-3 text-sm">
-          <span className="text-texto-2">Melhores resultados entre eles: </span>
-          {exemplos.map((ponto, i) => (
-            <span key={ponto.codigo}>
-              {i > 0 && ', '}
-              <Link to={`/municipios/${ponto.codigo}`} className="underline hover:text-destaque">
-                {ponto.nome}
-              </Link>{' '}
-              ({formatarValor(ponto.y, indicador)})
-            </span>
-          ))}
-          .
-        </p>
-      )}
-      <p className="mt-2 text-xs text-texto-2">
-        PIB per capita mede a produção do município, não a renda das famílias: polos industriais (Ipojuca,
-        Goiana) aparecem muito à direita sem que a população seja mais rica. Por isso a correlação usada é a
-        de Spearman, que compara posições e não se deixa levar por esses extremos.
-      </p>
     </Cartao>
   )
 }
@@ -147,7 +153,7 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
 function lerSentido(rho: number, indicador: Indicador): string {
   if (Number.isNaN(rho) || Math.abs(rho) < 0.1) return ''
   const sobe = rho > 0
-  const sentido = `Municípios com PIB per capita maior tendem a ter ${indicador.nome.toLowerCase()} ${sobe ? 'maior' : 'menor'}`
+  const sentido = `Municípios com PIB per capita maior tendem a ter ${nomeNaFrase(indicador.nome)} ${sobe ? 'maior' : 'menor'}`
   if (indicador.maior_melhor === null) return `${sentido}.`
   const melhor = sobe === indicador.maior_melhor
   return `${sentido}, ou seja, ${melhor ? 'melhor' : 'pior'}.`

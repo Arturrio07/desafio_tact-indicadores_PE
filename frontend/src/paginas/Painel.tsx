@@ -79,35 +79,37 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
         />
       )}
 
+      {/*
+        Duas colunas de alturas parecidas, para não sobrar espaço vazio:
+        esquerda = mapa + mesorregiões; direita = como é calculado + ranking.
+      */}
       <div className="grid items-start gap-5 lg:grid-cols-3">
-        <Cartao
-          titulo={`${indicador.nome} por município`}
-          subtitulo={`${contexto}. Clique num município para ver os detalhes.`}
-          atualizando={ranking.isPlaceholderData}
-          className="lg:col-span-2"
-        >
-          {malha.isError && <Falha erro={malha.error} />}
-          {malha.data && ranking.data ? (
-            <>
-              <MapaCoropletico
-                malha={malha.data}
-                itens={itens}
-                indicador={indicador}
-                nomes={nomes}
-                aoClicarMunicipio={abrirMunicipio}
-              />
-              <p className="mt-1 text-xs text-texto-2">
-                Cinza: sem dado neste recorte. Fernando de Noronha aparece ampliado e deslocado para perto do
-                litoral (fica a ~350 km da costa).
-              </p>
-            </>
-          ) : (
-            !malha.isError && <Carregando altura={340} />
-          )}
-        </Cartao>
+        <div className="space-y-5 lg:col-span-2">
+          <Cartao
+            titulo={`${indicador.nome} por município`}
+            subtitulo={`${contexto}. Clique num município para ver os detalhes.`}
+            atualizando={ranking.isPlaceholderData}
+          >
+            {malha.isError && <Falha erro={malha.error} />}
+            {malha.data && ranking.data ? (
+              <>
+                <MapaCoropletico
+                  malha={malha.data}
+                  itens={itens}
+                  indicador={indicador}
+                  nomes={nomes}
+                  aoClicarMunicipio={abrirMunicipio}
+                />
+                <p className="mt-1 text-xs text-texto-2">
+                  Cinza: sem dado neste recorte. Fernando de Noronha aparece ampliado e deslocado para perto
+                  do litoral (fica a ~350 km da costa).
+                </p>
+              </>
+            ) : (
+              !malha.isError && <Carregando altura={340} />
+            )}
+          </Cartao>
 
-        <div className="space-y-5">
-          <CartaoIndicador indicador={indicador} estimados={estimados} />
           <Cartao
             titulo="Por mesorregião"
             subtitulo={regioes.data?.descricao_metodo}
@@ -121,28 +123,26 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
             )}
           </Cartao>
         </div>
+
+        <div className="space-y-5">
+          <CartaoIndicador indicador={indicador} estimados={estimados} />
+          <Cartao
+            titulo="Ranking"
+            subtitulo={
+              indicador.maior_melhor === null
+                ? 'Ordenado do maior para o menor valor.'
+                : `Melhores primeiro (${indicador.maior_melhor ? 'maior' : 'menor'} é melhor).`
+            }
+            atualizando={ranking.isPlaceholderData}
+          >
+            {ranking.data ? <TabelaRanking itens={itens} indicador={indicador} compacta /> : <Carregando />}
+          </Cartao>
+        </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Cartao
-          titulo="Ranking"
-          subtitulo={
-            indicador.maior_melhor === null
-              ? 'Ordenado do maior para o menor valor.'
-              : `Melhores primeiro (${indicador.maior_melhor ? 'maior' : 'menor'} é melhor).`
-          }
-          atualizando={ranking.isPlaceholderData}
-          className={indicador.categoria === 'educacao' ? '' : 'lg:col-span-3'}
-        >
-          {ranking.data ? <TabelaRanking itens={itens} indicador={indicador} /> : <Carregando />}
-        </Cartao>
-
-        {indicador.categoria === 'educacao' && ranking.data && (
-          <div className="lg:col-span-2">
-            <AnaliseRiqueza filtros={filtros} indicadores={indicadores} ranking={itens} />
-          </div>
-        )}
-      </div>
+      {indicador.categoria === 'educacao' && ranking.data && (
+        <AnaliseRiqueza filtros={filtros} indicadores={indicadores} ranking={itens} />
+      )}
     </div>
   )
 }

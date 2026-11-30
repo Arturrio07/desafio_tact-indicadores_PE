@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { descreverRecorte, escaparHtml, formatarValor, normalizarBusca } from './formato'
+import { descreverRecorte, escaparHtml, formatarValor, nomeNaFrase, normalizarBusca } from './formato'
 
 describe('formatarValor', () => {
   it('usa vírgula decimal e as casas do catálogo', () => {
@@ -34,5 +34,12 @@ describe('normalizarBusca', () => {
 describe('escaparHtml', () => {
   it('neutraliza HTML vindo dos dados', () => {
     expect(escaparHtml('<b>"x" & y</b>')).toBe('&lt;b&gt;&quot;x&quot; &amp; y&lt;/b&gt;')
+  })
+})
+
+describe('nomeNaFrase', () => {
+  it('põe a inicial em minúscula, mas mantém siglas', () => {
+    expect(nomeNaFrase('Taxa de abandono')).toBe('taxa de abandono')
+    expect(nomeNaFrase('IDEB observado')).toBe('IDEB observado')
   })
 })

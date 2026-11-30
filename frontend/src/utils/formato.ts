@@ -59,3 +59,10 @@ export function normalizarBusca(texto: string): string {
     .toLowerCase()
     .trim()
 }
+
+/** Nome do indicador no meio de uma frase: "taxa de abandono", mas "IDEB observado" (sigla continua maiúscula). */
+export function nomeNaFrase(nome: string): string {
+  // \p{Lu} = letra maiúscula, inclusive acentuada
+  const comecaComSigla = /^\p{Lu}{2}/u.test(nome)
+  return comecaComSigla ? nome : nome.charAt(0).toLowerCase() + nome.slice(1)
+}
