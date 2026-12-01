@@ -60,8 +60,19 @@ describe('resolverFiltros', () => {
     expect([filtros.etapa, filtros.rede, filtros.ano]).toEqual(['GERAL', 'TOTAL', 2024])
   })
 
-  it('devolve null quando o indicador não tem dados', () => {
-    expect(resolverFiltros([indicador('ideb', [])], {})).toBeNull()
+  it('indicador pedido sem dados (carga pela metade) cai no IDEB', () => {
+    const catalogo = [...CATALOGO, indicador('taxa_abandono', [])]
+    const filtros = resolverFiltros(catalogo, { indicador: 'taxa_abandono', etapa: 'AF' })!
+    expect([filtros.indicador.codigo, filtros.etapa]).toEqual(['ideb', 'AF'])
+  })
+
+  it('sem IDEB carregado, usa o primeiro indicador que tem dados', () => {
+    const filtros = resolverFiltros([indicador('ideb', []), POPULACAO], {})!
+    expect(filtros.indicador.codigo).toBe('populacao')
+  })
+
+  it('devolve null quando nenhum indicador tem dados', () => {
+    expect(resolverFiltros([indicador('ideb', []), indicador('populacao', [])], {})).toBeNull()
   })
 })
 

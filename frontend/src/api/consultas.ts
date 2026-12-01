@@ -2,9 +2,11 @@
 // Os dados só mudam quando o ETL roda, então o cache é longo e a troca de filtro mantém a tela anterior
 // visível (placeholderData) em vez de piscar um "carregando".
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FeatureCollection } from 'geojson'
+import { useEffect, useRef } from 'react'
 
+import { temDados } from '../filtros'
 import { cliente } from './cliente'
 import type {
   Etapa,
@@ -20,6 +22,7 @@ import type {
 } from './tipos'
 
 const CINCO_MINUTOS = 5 * 60 * 1000
+const DEZ_SEGUNDOS = 10 * 1000
 
 export interface Recorte {
   indicador: string
@@ -32,12 +35,39 @@ async function buscar<T>(caminho: string, params?: object): Promise<T> {
   return resposta.data
 }
 
+/** Algum indicador ainda sem dados: a carga está em andamento (ou um download falhou). */
+function cargaIncompleta(indicadores: Indicador[] | undefined): boolean {
+  return !indicadores || !indicadores.every(temDados)
+}
+
+/**
+ * Catálogo de indicadores, com os recortes e anos que têm dados.
+ *
+ * Logo depois do `docker compose up`, o ETL ainda está carregando: enquanto faltar algum indicador, a lista é
+ * pedida de novo a cada 10 segundos. Quando ela muda, os demais dados (ranking, agregados...) também podem ter
+ * mudado, então são marcados como desatualizados e buscados de novo.
+ */
 export function useIndicadores() {
-  return useQuery({
+  const consulta = useQuery({
     queryKey: ['indicadores'],
     queryFn: () => buscar<Indicador[]>('/indicadores/'),
     staleTime: Infinity,
+    refetchInterval: (query) => (cargaIncompleta(query.state.data) ? DEZ_SEGUNDOS : false),
   })
+
+  const queryClient = useQueryClient()
+  const anterior = useRef(consulta.data)
+  useEffect(() => {
+    // o TanStack Query mantém a mesma referência quando a resposta não muda: só entra aqui se algo mudou
+    if (anterior.current && anterior.current !== consulta.data) {
+      void queryClient.invalidateQueries({
+        predicate: (q) => !['indicadores', 'malha'].includes(String(q.queryKey[0])),
+      })
+    }
+    anterior.current = consulta.data
+  }, [consulta.data, queryClient])
+
+  return consulta
 }
 
 /** Todos os municípios de PE (185, cabem numa página). */

@@ -90,6 +90,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Diretório de cache dos arquivos brutos baixados pelo ETL (fora do git)
 DATA_RAW_DIR = Path(env("DATA_RAW_DIR", default=str(REPO_DIR / "data" / "raw")))
+# Dados já processados, versionados no git: plano B se as fontes estiverem fora do ar (manage.py snapshot)
+DATA_SNAPSHOT_DIR = Path(env("DATA_SNAPSHOT_DIR", default=str(REPO_DIR / "data" / "snapshot")))
 
 # API somente leitura e pública: dados abertos do INEP e do IBGE, sem autenticação.
 REST_FRAMEWORK = {

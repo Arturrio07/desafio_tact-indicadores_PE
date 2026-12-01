@@ -14,6 +14,30 @@ Indicadores: IDEB, taxas de aprovação, reprovação e abandono, distorção id
 (INEP, 2005–2025); população e PIB per capita (IBGE, 2019–2025). Nenhum indicador é inventado: cada valor mostra
 de onde veio e como foi calculado (página Metodologia do dashboard e [`DECISOES.md`](DECISOES.md)).
 
+![Painel: filtros, destaques, mapa coroplético do IDEB, médias por mesorregião e ranking](docs/img/painel.png)
+
+## Principais achados
+
+Números da rede pública, calculados pelo próprio dashboard (e conferíveis nele) a partir dos dados oficiais.
+As médias regionais são **médias simples dos municípios**, não o IDEB oficial publicado pelo INEP.
+
+- **Riqueza não explica o IDEB.** A correlação de Spearman entre o IDEB 2025 e o PIB per capita (2023, o último
+  publicado) é −0,05 nos anos iniciais, −0,10 nos anos finais e −0,07 no ensino médio: praticamente nenhuma
+  relação. Com anos iguais (IDEB e PIB de 2023) o resultado é o mesmo: −0,04, 0,03 e −0,05.
+- **O porte também quase não pesa.** Com a população, a correlação vai de −0,22 (anos iniciais, 2025: uma
+  tendência fraca de municípios maiores terem IDEB um pouco menor) a −0,02 (ensino médio).
+- **O interior supera a capital.** Nos anos iniciais em 2025, a média dos municípios do São Francisco (6,2) e do
+  Sertão (6,1) fica acima da Metropolitana de Recife (5,5), a menor das cinco mesorregiões.
+- **Muitos fazem mais com menos.** 43 municípios têm PIB per capita abaixo da mediana (R$ 14,8 mil) e IDEB dos
+  anos iniciais acima da mediana. Casinhas, com R$ 9,5 mil por habitante, tem 8,0, o 3º maior IDEB do estado.
+- **Melhora longa e contínua.** A média dos municípios nos anos iniciais foi de 2,9 (2005) para 5,9 (2025); nos
+  anos finais, de 2,5 para 4,9; no ensino médio, de 4,1 (2017) para 4,8.
+- **Ressalva da pandemia.** A taxa de abandono no ensino médio cai de 1,5% (2019) para 0,2% (2020) e volta a
+  1,5% em 2021. A queda de 2020 acompanha a progressão continuada adotada na pandemia, e não deve ser lida
+  como melhora (2020 e 2021 não são diretamente comparáveis aos demais anos).
+
+![Análise educação × PIB per capita: dispersão, correlação de Spearman e os municípios que fazem mais com menos](docs/img/analise-riqueza.png)
+
 ## Como rodar
 
 Pré-requisito: [Docker](https://docs.docker.com/get-docker/) com o Compose.
@@ -31,16 +55,22 @@ Um único comando sobe o banco, a API, a carga dos dados e o dashboard:
 | Dashboard | http://localhost:8080 |
 | API | http://localhost:8000/api/ |
 | Documentação da API (Swagger) | http://localhost:8000/api/docs/ |
-| Admin do Django (execuções do ETL, linhas rejeitadas) | http://localhost:8000/admin/ |
+| Admin do Django (execuções do ETL, linhas rejeitadas) | http://localhost:8000/admin/ (crie o usuário com o comando abaixo) |
 
 **Na primeira vez**, o serviço `etl` baixa cerca de 450 MB do INEP e do IBGE e leva uns 3 minutos para carregar
-os 88 mil valores. O dashboard abre antes disso e se preenche conforme a carga avança. Os arquivos ficam em
-`data/raw/` e o banco num volume do Docker: da segunda vez em diante, a carga vê que nada mudou e termina em
-segundos.
+os 88 mil valores. O dashboard abre antes disso, avisa que a carga está em andamento e se atualiza sozinho
+conforme os indicadores chegam, sem precisar recarregar a página. Os arquivos ficam em `data/raw/` e o banco
+num volume do Docker: da segunda vez em diante, a carga vê que nada mudou e termina em segundos.
+
+**Se o INEP ou o IBGE estiver fora do ar**, os indicadores que não puderam ser baixados vêm do *snapshot*:
+os dados já processados de uma carga completa, guardados no repositório em `data/snapshot/` (400 KB). O que
+veio das fontes oficiais não é sobrescrito, e a próxima carga com as fontes no ar atualiza o resto. A falha
+fica registrada em `logs/ingestao.log` e na tabela `execucao_etl`.
 
 ```bash
 docker compose logs -f etl                    # acompanhar a carga
 docker compose run --rm etl python manage.py ingest --fonte ideb --forcar   # recarregar um conjunto
+docker compose exec api python manage.py createsuperuser   # criar o usuário do admin
 docker compose down                           # parar (os dados ficam)
 docker compose down -v                        # parar e apagar o banco
 ```
@@ -77,6 +107,8 @@ Ele termina com erro quando alguma entrada falha, para o agendador perceber.
 **Município** (clique no mapa, no ranking ou use a busca do topo): área, população e PIB per capita, a
 evolução do indicador comparada com a média da mesorregião e a de PE, e um resumo de todos os indicadores de
 educação. Clique no nome de um indicador para ver a evolução dele.
+
+![Página de um município: dados gerais e a evolução do IDEB comparada com a mesorregião e com PE](docs/img/municipio.png)
 
 **Metodologia** (menu do topo): de onde vem cada número, como as médias regionais são calculadas e as
 ressalvas de leitura (pandemia, Censo 2022, PIB não é renda).
@@ -118,7 +150,8 @@ backend/
     extract.py         download com cache e hash de cada entrada
     transform/         limpeza: inep.py, ibge.py e o que é comum aos dois (comum.py)
     load.py, sql.py    carga idempotente (upsert em SQL) e registro de cada execução
-    management/commands/ingest.py   o comando `manage.py ingest`
+    snapshot.py        plano B: gera e restaura os dados processados em data/snapshot/
+    management/commands/   os comandos `manage.py ingest` e `manage.py snapshot`
   docker/            scripts dos containers (api.sh, etl.sh)
 frontend/
   src/api/           cliente HTTP, tipos e consultas (TanStack Query)
@@ -126,6 +159,7 @@ frontend/
   src/componentes/   cartões, filtros, ranking e gráficos (ECharts)
   src/utils/         formatação de números e estatística (Spearman, mediana)
   scripts/           preparo da malha do mapa
+data/snapshot/       dados já processados (CSV comprimido), usados se as fontes estiverem fora do ar
 notebooks/           exploração inicial dos dados (Dia 1)
 docs/modelagem.md    diagrama do banco e explicação das tabelas
 DECISOES.md          decisões de dados, modelagem, API, dashboard e infraestrutura, com o motivo de cada uma
@@ -177,6 +211,10 @@ python manage.py ingest                      # de novo: arquivos sem mudança s�
 python manage.py ingest --forcar             # reprocessa tudo; dados iguais saem como "inalteradas"
 python manage.py ingest --fonte rendimento --ano 2019 --dry-run   # só mostra a limpeza, sem gravar
 
+python manage.py snapshot                    # completa com data/snapshot/ o que a carga não trouxe
+python manage.py snapshot --gerar            # grava o banco atual no snapshot (depois de uma carga completa)
+python manage.py createsuperuser             # usuário do admin (http://localhost:8000/admin/)
+
 python manage.py runserver                   # API em http://localhost:8000/api/
 
 pytest                                       # testes de limpeza, de idempotência da carga e da API
@@ -209,8 +247,9 @@ dashboard e o das imagens Docker.
   `POSTGRES_PORT`, `API_PORT` ou `DASHBOARD_PORT` no `.env`.
 - **Dashboard sem dados logo depois de subir**: a primeira carga ainda está rodando. Acompanhe com
   `docker compose logs -f etl`.
-- **Falha de download** (o site do INEP ou do IBGE fora do ar): a carga continua com as outras entradas e diz
-  quais falharam. Rode de novo depois: `docker compose run --rm etl`. O que já foi carregado é pulado.
+- **Falha de download** (o site do INEP ou do IBGE fora do ar): a carga continua com as outras entradas, diz
+  quais falharam e completa o que faltou com o snapshot. Para buscar os dados oficiais depois, rode de novo:
+  `docker compose run --rm etl`. O que já foi carregado é pulado.
 - **Scripts com erro `\r` no Linux**: o `.gitattributes` mantém tudo com LF. Se o repositório foi clonado antes
   dele, rode `git add --renormalize .`.
 

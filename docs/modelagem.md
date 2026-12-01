@@ -80,7 +80,7 @@ erDiagram
         int fonte_id FK
         varchar arquivo
         char64 hash_sha256 "pula arquivo sem mudanca"
-        varchar status "SUCESSO, FALHA, IGNORADO"
+        varchar status "EM_ANDAMENTO, SUCESSO, FALHA, IGNORADO"
         timestamptz iniciado_em
         timestamptz finalizado_em
         int linhas_lidas
@@ -116,7 +116,9 @@ erDiagram
 
 **Formato longo + catálogo de indicadores.** Em vez de uma coluna por indicador (`ideb`, `taxa_abandono`, ...),
 cada valor é uma linha em `fato_indicador`, descrita pelo catálogo `indicador`. Um indicador novo (por exemplo,
-matrículas ou IDH) entra com **uma linha no catálogo e uma função de transformação**, sem migration e sem mudar a API.
+matrículas ou IDH) entra com **uma linha no catálogo e uma função de transformação**, sem mudar o schema nem a API:
+o `ingest` reaplica o catálogo (`indicadores/catalogo.py`) no banco ao começar, então nem uma migration de dados é
+necessária.
 O custo são consultas com pivot quando se quer vários indicadores lado a lado (como o gráfico de dispersão),
 que a API resolve com agregação condicional.
 
@@ -189,3 +191,5 @@ casa decimal não conta como mudança.
   já carregadas devolveu só linhas inalteradas.
 - O arquivo com hash já carregado com `SUCESSO` é pulado (status `IGNORADO`). `ingest --forcar` reprocessa
   mesmo assim, para quando a regra de transformação muda e o arquivo não.
+- Download que falha (site da fonte fora do ar) também vira uma execução `FALHA`, com a mensagem e o hash vazio
+  (não há arquivo para calcular), e uma linha de erro em `logs/ingestao.log`.

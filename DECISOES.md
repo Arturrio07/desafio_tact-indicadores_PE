@@ -115,7 +115,8 @@ Os agregados por mesorregião, microrregião e estado são **médias simples dos
 Resumo das decisões. O diagrama e os detalhes estão em [`docs/modelagem.md`](docs/modelagem.md).
 
 - **Formato longo + catálogo de indicadores** (`fato_indicador` + `indicador`): um indicador novo é uma linha no
-  catálogo e uma função de transformação, sem migration e sem mudar a API.
+  catálogo e uma função de transformação, sem mudar o schema nem a API (o `ingest` grava o catálogo no banco
+  ao começar).
 - **Chave natural única** `(municipio, indicador, ano, etapa, rede)`, que é o alvo do upsert idempotente.
 - **Sentinelas em vez de `NULL`** em `etapa`/`rede` (`GERAL`/`TOTAL`), porque `NULL` não colide em `UNIQUE` no PostgreSQL.
 - **Códigos oficiais do IBGE como chave primária** das tabelas geográficas.
@@ -232,3 +233,25 @@ Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/
   - build das imagens Docker.
 - **`.gitattributes` com LF em tudo.** O projeto é feito no Windows e roda em containers Linux, onde um `.sh`
   com CRLF quebra.
+- **Snapshot como plano B** (`data/snapshot/`, 400 KB). A primeira carga depende de baixar ~450 MB de sites
+  oficiais. Se um deles estiver fora do ar, o dashboard ficaria vazio na frente do avaliador. O snapshot guarda
+  o resultado de uma carga completa em CSV e entra depois do `ingest`, só para os indicadores que ficaram sem
+  dados.
+  - A restauração passa pela mesma carga idempotente do ETL, e não pelo `loaddata` do Django. O `loaddata`
+    grava por chave primária: colidiria com execuções já registradas e sobrescreveria o que veio da fonte.
+  - Cada restauração vira uma execução (`snapshot_INEP`, `snapshot_IBGE`), então a origem de cada valor
+    continua rastreável.
+  - A ida e volta foi conferida com os dados reais: restaurar o snapshot sobre o banco que o gerou deu 88.282
+    linhas inalteradas.
+- **Falha de download registrada como as demais**: uma execução `FALHA` em `execucao_etl` (sem hash, porque
+  não há arquivo) e uma linha de erro em `logs/ingestao.log`.
+- **O `ingest` reaplica o catálogo ao começar.** Um indicador novo em `indicadores/catalogo.py` chega ao banco
+  sem migration de dados. As migrations 0003/0004 continuam criando o catálogo num banco novo.
+- **Dashboard durante a carga.** Enquanto algum indicador está sem dados, a lista de indicadores é consultada
+  de novo a cada 10 segundos. Quando ela muda, os demais dados da tela são buscados de novo.
+  - Os indicadores ainda vazios aparecem desabilitados no seletor.
+  - Um link para um indicador sem dados cai no IDEB, em vez de mostrar uma tela sem saída.
+  - O cartão educação × PIB diz que o PIB ainda não chegou, em vez de ficar carregando.
+- **Versões fixas no backend** (`==` em `requirements.txt`, inclusive as dependências indiretas, tiradas do
+  `pip freeze` da imagem Docker). Assim todo build instala o que foi testado. O frontend já tinha isso pelo
+  `package-lock.json`.

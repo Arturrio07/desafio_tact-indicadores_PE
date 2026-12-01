@@ -28,16 +28,22 @@ export interface Filtros {
   opcoes: { etapas: Etapa[]; redes: Rede[]; anos: number[] }
 }
 
+/** O indicador já tem algum valor no banco (durante a primeira carga, ou se um download falhou, pode não ter). */
+export function temDados(indicador: Indicador): boolean {
+  return indicador.recortes.length > 0
+}
+
 /**
- * Transforma o que veio da URL numa combinação que tem dados. Cada escolha inválida ou ausente cai no
- * padrão: IDEB, a primeira etapa, a rede pública e o último ano. Devolve null se o indicador não tem dados.
+ * Transforma o que veio da URL numa combinação que tem dados. Cada escolha inválida, ausente ou sem dados cai
+ * no padrão: IDEB, a primeira etapa, a rede pública e o último ano. Devolve null se nenhum indicador tem dados.
  */
 export function resolverFiltros(indicadores: Indicador[], pedido: Pedido): Filtros | null {
+  const comDados = indicadores.filter(temDados)
   const indicador =
-    indicadores.find((i) => i.codigo === pedido.indicador) ??
-    indicadores.find((i) => i.codigo === INDICADOR_PADRAO) ??
-    indicadores[0]
-  if (!indicador || indicador.recortes.length === 0) return null
+    comDados.find((i) => i.codigo === pedido.indicador) ??
+    comDados.find((i) => i.codigo === INDICADOR_PADRAO) ??
+    comDados[0]
+  if (!indicador) return null
 
   const etapas = ORDEM_ETAPA.filter((e) => indicador.recortes.some((r) => r.etapa === e))
   const etapa = etapas.find((e) => e === pedido.etapa) ?? etapas[0]

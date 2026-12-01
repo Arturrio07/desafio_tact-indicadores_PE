@@ -32,6 +32,14 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
   const indicador = filtros.indicador
   const titulo = `${indicador.nome} × PIB per capita`
 
+  // sem PIB carregado (carga em andamento ou download do IBGE que falhou), a consulta nem é feita
+  if (anoPib === null) {
+    return (
+      <Cartao titulo={titulo}>
+        <SemDados texto="O PIB per capita ainda não foi carregado; a comparação aparece quando ele chegar." />
+      </Cartao>
+    )
+  }
   if (rankingPib.isPending) {
     return (
       <Cartao titulo={titulo}>

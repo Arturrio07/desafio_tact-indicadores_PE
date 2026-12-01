@@ -11,7 +11,7 @@ import { BarraFiltros } from '../componentes/BarraFiltros'
 import { Cartao } from '../componentes/Cartao'
 import { CartaoIndicador } from '../componentes/CartaoIndicador'
 import { Destaques } from '../componentes/Destaques'
-import { Carregando, Falha, SemDados } from '../componentes/Estado'
+import { CargaEmAndamento, Carregando, Falha } from '../componentes/Estado'
 import { GraficoRegioes } from '../componentes/graficos/GraficoRegioes'
 import { MapaCoropletico } from '../componentes/graficos/MapaCoropletico'
 import { TabelaRanking } from '../componentes/TabelaRanking'
@@ -24,7 +24,7 @@ export function Painel() {
 
   if (indicadores.isPending) return <Carregando altura={400} />
   if (indicadores.isError) return <Falha erro={indicadores.error} />
-  if (!filtros) return <SemDados texto="Nenhum dado carregado. Rode o ETL: python manage.py ingest" />
+  if (!filtros) return <CargaEmAndamento />
 
   return <PainelDoRecorte indicadores={indicadores.data} filtros={filtros} alterar={alterar} />
 }

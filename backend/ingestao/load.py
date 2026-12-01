@@ -58,6 +58,22 @@ def registrar_ignorado(fonte: str, arquivo: str, hash_sha256: str) -> ExecucaoET
     )
 
 
+def registrar_falha_download(fonte: str, arquivo: str, erro: Exception) -> ExecucaoETL:
+    """Registra uma entrada que não chegou a ser processada porque o download falhou.
+
+    Sem o arquivo não há hash: o campo fica vazio. A falha vai para `execucao_etl` e para o log, como as demais.
+    """
+    logger.error("[%s] falha no download, nada foi gravado: %s", arquivo, erro)
+    return ExecucaoETL.objects.create(
+        fonte=Fonte.objects.get(sigla=fonte),
+        arquivo=arquivo,
+        hash_sha256="",
+        status=ExecucaoETL.Status.FALHA,
+        finalizado_em=timezone.now(),
+        mensagem_erro=f"{type(erro).__name__}: {erro}"[:5000],
+    )
+
+
 @contextmanager
 def execucao_registrada(fonte: str, arquivo: str, hash_sha256: str):
     """Abre uma execução do ETL e roda o bloco `with` numa transação.

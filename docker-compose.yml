@@ -15,8 +15,8 @@ x-backend: &backend
   image: indicadores-pe-backend # API e ETL usam a mesma imagem
   environment: *backend-env
   volumes:
-    # cache dos arquivos baixados e logs ficam na pasta do projeto, fora do container
-    - ./data/raw:/app/data/raw
+    # arquivos baixados (data/raw), snapshot (data/snapshot) e logs ficam na pasta do projeto, fora do container
+    - ./data:/app/data
     - ./logs:/app/logs
 
 services:

@@ -7,6 +7,7 @@ Exemplos:
     python manage.py ingest --fonte tdi --dry-run   # só extract + transform, sem gravar
     python manage.py ingest --forcar                # recarrega mesmo os arquivos que não mudaram
 
+Ao começar, reaplica o catálogo de indicadores (indicadores/catalogo.py) no banco.
 Para cada entrada (arquivo ou lote): extract → transform → load, e uma linha em `execucao_etl`.
 - Entrada com o mesmo hash de uma carga bem-sucedida é pulada (IGNORADO), a menos que se use --forcar.
 - Uma entrada de fatos que falha não interrompe as outras, mas o comando termina com erro, para que um
@@ -19,6 +20,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Municipio
+from indicadores.catalogo import aplicar_catalogo
+from indicadores.models import Fonte, Indicador
 from ingestao import fontes, load
 from ingestao.extract import ErroDownload, extrair
 from ingestao.transform import ibge, transformar
@@ -39,6 +42,10 @@ class Command(BaseCommand):
         self.dry_run = opts["dry_run"]
         self.forcar = opts["forcar"]
         self.atualizar_cache = opts["atualizar_cache"]
+
+        if not self.dry_run:
+            # Indicador novo em catalogo.py entra no banco aqui, sem precisar de uma migration de dados.
+            aplicar_catalogo(Fonte, Indicador)
 
         pedidos = opts["fonte"] or fontes.CONJUNTOS
         if "localidades" in pedidos:
@@ -129,6 +136,8 @@ class Command(BaseCommand):
         try:
             return extrair(entrada, settings.DATA_RAW_DIR, self.atualizar_cache)
         except ErroDownload as erro:
+            if not self.dry_run:  # o dry-run não grava nada no banco, nem a falha
+                load.registrar_falha_download(entrada.fonte, entrada.nome, erro)
             raise CommandError(str(erro)) from erro
 
     def _pular_se_nao_mudou(self, entrada: fontes.Entrada, hash_entrada: str) -> bool:

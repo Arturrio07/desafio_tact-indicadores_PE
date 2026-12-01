@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 
 import type { Indicador } from '../api/tipos'
-import type { Filtros, Pedido } from '../filtros'
+import { type Filtros, type Pedido, temDados } from '../filtros'
 import { NOMES_ETAPA, NOMES_REDE } from '../utils/formato'
 
 const CLASSE_SELECT =
@@ -25,6 +25,7 @@ interface Props {
 
 export function BarraFiltros({ indicadores, filtros, alterar, comAno = true }: Props) {
   const { opcoes } = filtros
+  const semDados = indicadores.filter((i) => !temDados(i)).length
   const porCategoria = Object.entries(CATEGORIAS).map(([categoria, rotulo]) => ({
     rotulo,
     itens: indicadores.filter((i) => i.categoria === categoria),
@@ -41,8 +42,8 @@ export function BarraFiltros({ indicadores, filtros, alterar, comAno = true }: P
           {porCategoria.map((grupo) => (
             <optgroup key={grupo.rotulo} label={grupo.rotulo}>
               {grupo.itens.map((i) => (
-                <option key={i.codigo} value={i.codigo}>
-                  {i.nome}
+                <option key={i.codigo} value={i.codigo} disabled={!temDados(i)}>
+                  {temDados(i) ? i.nome : `${i.nome} (sem dados ainda)`}
                 </option>
               ))}
             </optgroup>
@@ -96,6 +97,14 @@ export function BarraFiltros({ indicadores, filtros, alterar, comAno = true }: P
             ))}
           </select>
         </Campo>
+      )}
+
+      {semDados > 0 && (
+        <p className="pb-2 text-xs text-texto-2" role="status">
+          Carga em andamento: {semDados}{' '}
+          {semDados === 1 ? 'indicador ainda sem dados' : 'indicadores ainda sem dados'}. A página se atualiza
+          sozinha.
+        </p>
       )}
     </div>
   )
