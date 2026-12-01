@@ -14,3 +14,5 @@ select = ["E", "F", "I", "B", "UP", "DJ"]
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 python_files = ["test_*.py"]
+# o WhiteNoise avisa que staticfiles/ não existe; a pasta só é criada pelo collectstatic, na imagem Docker
+filterwarnings = ["ignore:No directory at:UserWarning"]

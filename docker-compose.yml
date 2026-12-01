@@ -1,20 +1,76 @@
+# `docker compose up --build` sobe tudo: banco → API (com as migrações) → ETL (carga) e dashboard.
+# Funciona sem .env (os valores padrão abaixo valem para uso local); um .env na raiz sobrescreve qualquer um.
+#
+#   dashboard  http://localhost:8080
+#   API        http://localhost:8000/api/   (Swagger em /api/docs/)
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgres://${POSTGRES_USER:-indicadores}:${POSTGRES_PASSWORD:-indicadores}@db:5432/${POSTGRES_DB:-indicadores_pe}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-troque-esta-chave-em-producao}
+  DEBUG: "False"
+  ALLOWED_HOSTS: localhost,127.0.0.1,api
+
+x-backend: &backend
+  build: ./backend
+  image: indicadores-pe-backend # API e ETL usam a mesma imagem
+  environment: *backend-env
+  volumes:
+    # cache dos arquivos baixados e logs ficam na pasta do projeto, fora do container
+    - ./data/raw:/app/data/raw
+    - ./logs:/app/logs
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-indicadores_pe}
+      POSTGRES_USER: ${POSTGRES_USER:-indicadores}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-indicadores}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # saudável = migrações aplicadas e respondendo; só então o ETL começa
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/indicadores/')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  etl:
+    <<: *backend
+    command: ["sh", "docker/etl.sh"]
+    environment:
+      <<: *backend-env
+      # 0 = só a carga inicial; 168 = atualiza toda semana
+      ETL_INTERVALO_HORAS: ${ETL_INTERVALO_HORAS:-0}
+    restart: on-failure
+    depends_on:
+      api:
+        condition: service_healthy
+
+  dashboard:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

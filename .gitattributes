@@ -1,0 +1,6 @@
+# Todo texto vai para o repositório com LF, venha de Windows ou Linux. Sem isso o Git avisa
+# "LF will be replaced by CRLF" e, pior, um script .sh com CRLF quebra dentro do container Linux.
+* text=auto eol=lf
+
+*.png binary
+*.zip binary

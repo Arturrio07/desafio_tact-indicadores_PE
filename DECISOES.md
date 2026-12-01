@@ -201,3 +201,34 @@ Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/
   até os dados novos chegarem (`placeholderData` do TanStack Query).
 - **ECharts em pacote separado** (só os módulos usados). O código do app tem 36 KB, e o ECharts fica no cache
   do navegador entre versões.
+
+## 9. Execução, automação e CI
+
+- **Um comando, sem `.env` obrigatório.** `docker compose up --build` sobe banco → API → ETL e dashboard, nessa
+  ordem: a API só fica "saudável" depois de aplicar as migrações, e o ETL espera por isso. Assim só um
+  serviço migra o banco, e o ETL nunca encontra tabela faltando. Os valores padrão ficam no próprio Compose.
+- **Uma imagem para API e ETL.** Os dois são o mesmo projeto Django: muda só o comando (`gunicorn` ou
+  `manage.py ingest`). A API roda com gunicorn, e não com o `runserver` de desenvolvimento. O WhiteNoise serve
+  o CSS do admin.
+- **Dashboard servido pelo nginx**, que também repassa `/api` para a API. O navegador fala com uma origem só
+  (sem CORS), e a imagem final não leva Node.
+- **Cache e logs fora do container** (`data/raw/` e `logs/` montados da pasta do projeto). Apagar ou recriar
+  um container não obriga a baixar de novo os ~450 MB. A carga a partir do banco vazio foi testada e chega aos
+  mesmos 88.282 fatos da carga local.
+- **Atualização automática no próprio Compose** (`ETL_INTERVALO_HORAS`, desligada por padrão). A cada intervalo,
+  o ETL baixa os arquivos de novo e reaproveita a idempotência que já existia: o hash igual pula a entrada, e o
+  hash diferente faz upsert e remove o que sumiu da fonte. Um laço com `sleep` num serviço do Compose, e não
+  cron ou Celery, porque as fontes mudam poucas vezes por ano e não justificam outra peça na infraestrutura. Em
+  produção, o mesmo comando vai para o agendador da nuvem.
+  - O padrão sugerido é semanal (168 h): o INEP e o IBGE publicam no máximo algumas vezes por ano, e baixar
+    tudo de novo custa ~450 MB.
+  - Ano novo (por exemplo, o Censo Escolar de 2026) exige ajustar `ingestao/fontes.py`, porque o nome do
+    arquivo do INEP muda a cada ano. A automação cobre revisões e atualizações dos arquivos já mapeados (o
+    SIDRA acrescenta anos no mesmo endereço).
+- **CI no GitHub Actions** com três jobs:
+  - backend contra um PostgreSQL de verdade, porque os testes usam `unaccent` e `ON CONFLICT`. Roda
+    `ruff format --check`, `ruff check`, migração faltando (`makemigrations --check`) e pytest;
+  - frontend: Prettier, oxlint, Vitest e o build com checagem de tipos;
+  - build das imagens Docker.
+- **`.gitattributes` com LF em tudo.** O projeto é feito no Windows e roda em containers Linux, onde um `.sh`
+  com CRLF quebra.
