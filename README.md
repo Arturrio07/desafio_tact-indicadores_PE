@@ -151,7 +151,7 @@ curl "localhost:8000/api/ranking/?indicador=taxa_abandono&etapa=EM&limite=10"
 
 Os agregados regionais são **média simples dos municípios** (soma, na população) e não o valor oficial da
 região; a resposta diz isso em `descricao_metodo`. Valores interpolados ou derivados de estimativa vêm com
-`estimado: true`. Erros 400 e 404 seguem um formato único:
+`estimado: true`. Erros 400 e 404 seguem um formato único, documentado no Swagger (schema `Erro`) em cada rota:
 
 ```json
 {"erro": {"status": 400, "codigo": "parametro_invalido", "mensagem": "Parâmetros inválidos.",

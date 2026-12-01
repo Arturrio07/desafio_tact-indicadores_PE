@@ -105,6 +105,11 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Indicadores PE",
     "DESCRIPTION": "Indicadores educacionais (INEP) e demográficos (IBGE) dos municípios de Pernambuco.",
     "VERSION": "0.1.0",
+    # o hook padrão converte os enums em componentes; o nosso documenta as respostas de erro
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "core.schema.documentar_erros",
+    ],
 }
 
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")

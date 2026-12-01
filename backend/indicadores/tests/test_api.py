@@ -222,3 +222,16 @@ def test_swagger_e_schema_disponiveis(api):
     assert api.get("/api/docs/").status_code == 200
     schema = api.get("/api/schema/?format=json").json()
     assert {"/api/agregados/", "/api/ranking/", "/api/indicadores/{codigo}/serie/"} <= set(schema["paths"])
+
+
+def test_schema_documenta_os_erros_no_formato_unico(api):
+    schema = api.get("/api/schema/?format=json").json()
+    assert "erro" in schema["components"]["schemas"]["Erro"]["properties"]
+
+    ranking = schema["paths"]["/api/ranking/"]["get"]["responses"]
+    assert {"200", "400", "404"} <= set(ranking)
+    assert ranking["400"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/Erro"}
+
+    # detalhe sem parâmetros na query: só pode dar 404
+    detalhe = schema["paths"]["/api/municipios/{codigo_ibge}/"]["get"]["responses"]
+    assert "404" in detalhe and "400" not in detalhe
