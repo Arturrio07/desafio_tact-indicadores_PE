@@ -47,7 +47,7 @@ export function BuscaMunicipio() {
         role="combobox"
         aria-expanded={sugestoes.length > 0}
         aria-controls="sugestoes-municipio"
-        className="w-full rounded-lg border border-borda bg-superficie px-3 py-2 text-sm focus:outline-2 focus:outline-destaque"
+        className="w-full rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm text-faixa-texto placeholder:text-faixa-texto-2 focus:outline-2 focus:outline-faixa-texto-2"
       />
       {sugestoes.length > 0 && (
         <ul

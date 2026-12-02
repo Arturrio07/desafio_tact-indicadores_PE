@@ -4,21 +4,16 @@
 import { useIndicadores } from '../api/consultas'
 import { Cartao } from '../componentes/Cartao'
 import { Carregando, Falha } from '../componentes/Estado'
+import { Pagina } from '../componentes/Pagina'
 
 export function Metodologia() {
   const indicadores = useIndicadores()
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold">Metodologia</h1>
-        <p className="mt-1 text-sm text-texto-2">
-          Todos os indicadores são oficiais, do INEP e do IBGE. Nenhum indicador foi criado pelo projeto.
-          Quando um valor é calculado aqui, a conta aparece abaixo e o valor é marcado como “estimado” onde
-          depende de estimativa.
-        </p>
-      </div>
-
+    <Pagina
+      titulo="Metodologia"
+      subtitulo="Todos os indicadores são oficiais, do INEP e do IBGE. Nenhum indicador foi criado pelo projeto. Quando um valor é calculado aqui, a conta aparece abaixo e o valor é marcado como “estimado” onde depende de estimativa."
+    >
       <Cartao titulo="Indicadores">
         {indicadores.isPending && <Carregando />}
         {indicadores.isError && <Falha erro={indicadores.error} />}
@@ -78,6 +73,6 @@ export function Metodologia() {
         </a>
         .
       </p>
-    </div>
+    </Pagina>
   )
 }

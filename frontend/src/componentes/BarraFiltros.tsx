@@ -1,4 +1,5 @@
-// Uma linha de filtros acima de tudo o que eles controlam. Etapa e rede só aparecem quando há escolha.
+// Uma linha de filtros acima de tudo o que eles controlam, na faixa escura do topo (ver Pagina). Etapa e rede
+// só aparecem quando há escolha.
 
 import type { ReactNode } from 'react'
 
@@ -7,7 +8,7 @@ import { type Filtros, type Pedido, temDados } from '../filtros'
 import { NOMES_ETAPA, NOMES_REDE } from '../utils/formato'
 
 const CLASSE_SELECT =
-  'rounded-lg border border-borda bg-superficie px-3 py-2 text-sm text-texto focus:outline-2 focus:outline-destaque'
+  'rounded-lg border border-borda bg-superficie px-3 py-2 text-sm text-texto focus:outline-2 focus:outline-faixa-texto-2'
 
 const CATEGORIAS: Record<Indicador['categoria'], string> = {
   educacao: 'Educação (INEP)',
@@ -100,7 +101,7 @@ export function BarraFiltros({ indicadores, filtros, alterar, comAno = true }: P
       )}
 
       {semDados > 0 && (
-        <p className="pb-2 text-xs text-texto-2" role="status">
+        <p className="pb-2 text-xs text-faixa-texto-2" role="status">
           Carga em andamento: {semDados}{' '}
           {semDados === 1 ? 'indicador ainda sem dados' : 'indicadores ainda sem dados'}. A página se atualiza
           sozinha.
@@ -112,7 +113,7 @@ export function BarraFiltros({ indicadores, filtros, alterar, comAno = true }: P
 
 function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-texto-2">
+    <label className="flex flex-col gap-1 text-xs font-medium text-faixa-texto-2">
       {rotulo}
       {children}
     </label>

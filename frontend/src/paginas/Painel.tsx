@@ -8,23 +8,35 @@ import { useAgregados, useIndicadores, useMalha, useMunicipios, useRanking } fro
 import type { Indicador } from '../api/tipos'
 import { AnaliseRiqueza } from '../componentes/AnaliseRiqueza'
 import { BarraFiltros } from '../componentes/BarraFiltros'
-import { Cartao } from '../componentes/Cartao'
+import { Caixa, Cartao } from '../componentes/Cartao'
 import { CartaoIndicador } from '../componentes/CartaoIndicador'
 import { Destaques } from '../componentes/Destaques'
 import { CargaEmAndamento, Carregando, Falha } from '../componentes/Estado'
 import { GraficoRegioes } from '../componentes/graficos/GraficoRegioes'
 import { MapaCoropletico } from '../componentes/graficos/MapaCoropletico'
+import { Pagina } from '../componentes/Pagina'
 import { TabelaRanking } from '../componentes/TabelaRanking'
 import { type Filtros, type Pedido, recorteDe, useFiltrosDaUrl } from '../filtros'
 import { descreverRecorte } from '../utils/formato'
+
+const TITULO = 'Municípios de Pernambuco'
+const SUBTITULO = 'O desempenho escolar depende da riqueza do município?'
 
 export function Painel() {
   const indicadores = useIndicadores()
   const { filtros, alterar } = useFiltrosDaUrl(indicadores.data)
 
-  if (indicadores.isPending) return <Carregando altura={400} />
-  if (indicadores.isError) return <Falha erro={indicadores.error} />
-  if (!filtros) return <CargaEmAndamento />
+  if (!indicadores.isSuccess || !filtros) {
+    return (
+      <Pagina titulo={TITULO} subtitulo={SUBTITULO}>
+        <Caixa>
+          {indicadores.isPending && <Carregando altura={400} />}
+          {indicadores.isError && <Falha erro={indicadores.error} />}
+          {indicadores.isSuccess && <CargaEmAndamento />}
+        </Caixa>
+      </Pagina>
+    )
+  }
 
   return <PainelDoRecorte indicadores={indicadores.data} filtros={filtros} alterar={alterar} />
 }
@@ -39,7 +51,8 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
   const navegar = useNavigate()
   const recorte = recorteDe(filtros)
   const ranking = useRanking(recorte, filtros.ano)
-  const estado = useAgregados(recorte, 'uf', filtros.ano)
+  // série de PE (todos os anos): o valor do ano, a variação e a tendência do cartão de destaque
+  const serieEstado = useAgregados(recorte, 'uf')
   const regioes = useAgregados(recorte, 'mesorregiao', filtros.ano)
   const malha = useMalha()
   const municipios = useMunicipios()
@@ -57,34 +70,29 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
   const contexto = [recorteTexto, filtros.ano].filter(Boolean).join(' · ')
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold">Municípios de Pernambuco</h1>
-        <p className="mt-1 max-w-3xl text-sm text-texto-2">
-          O desempenho escolar depende da riqueza do município? Escolha um indicador para ver o mapa, o
-          ranking e, nos indicadores de educação, a comparação com o PIB per capita.
-        </p>
-      </div>
-
-      <BarraFiltros indicadores={indicadores} filtros={filtros} alterar={alterar} />
-
+    <Pagina
+      titulo={TITULO}
+      subtitulo={SUBTITULO}
+      controles={<BarraFiltros indicadores={indicadores} filtros={filtros} alterar={alterar} />}
+    >
       {ranking.isError && <Falha erro={ranking.error} />}
 
       {ranking.data && (
         <Destaques
           indicador={indicador}
+          ano={filtros.ano}
           ranking={itens}
-          estado={estado.data?.resultados[0]}
+          serieEstado={serieEstado.data?.resultados ?? []}
           totalMunicipios={municipios.data?.length ?? 185}
         />
       )}
 
       {/*
-        Duas colunas de alturas parecidas, para não sobrar espaço vazio:
-        esquerda = mapa + mesorregiões; direita = como é calculado + ranking.
+        Mesma disposição da primeira versão: à esquerda o mapa e as regiões; à direita o ranking e como o número
+        é calculado. Embaixo, nos indicadores de educação, a análise com o PIB per capita.
       */}
-      <div className="grid items-start gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
           <Cartao
             titulo={`${indicador.nome} por município`}
             subtitulo={`${contexto}. Clique num município para ver os detalhes.`}
@@ -101,18 +109,25 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
                   aoClicarMunicipio={abrirMunicipio}
                 />
                 <p className="mt-1 text-xs text-texto-2">
-                  Cinza: sem dado neste recorte. Fernando de Noronha aparece ampliado e deslocado para perto
-                  do litoral (fica a ~350 km da costa).
+                  Cinza: sem dado. Fernando de Noronha aparece ampliado e perto do litoral (fica a ~350 km da
+                  costa).
                 </p>
               </>
             ) : (
-              !malha.isError && <Carregando altura={340} />
+              !malha.isError && <Carregando altura={290} />
             )}
           </Cartao>
 
           <Cartao
             titulo="Por mesorregião"
-            subtitulo={regioes.data?.descricao_metodo}
+            // a descrição completa do método vem da API: aparece ao passar o mouse e na página Metodologia
+            subtitulo={
+              <span title={regioes.data?.descricao_metodo}>
+                {indicador.agregacao === 'SOMA'
+                  ? 'Soma dos municípios.'
+                  : 'Média simples dos municípios; não é o valor oficial da região.'}
+              </span>
+            }
             atualizando={regioes.isPlaceholderData}
           >
             {regioes.isError && <Falha erro={regioes.error} />}
@@ -124,25 +139,25 @@ function PainelDoRecorte({ indicadores, filtros, alterar }: Props) {
           </Cartao>
         </div>
 
-        <div className="space-y-5">
-          <CartaoIndicador indicador={indicador} estimados={estimados} />
+        <div className="space-y-4">
           <Cartao
             titulo="Ranking"
             subtitulo={
               indicador.maior_melhor === null
-                ? 'Ordenado do maior para o menor valor.'
+                ? 'Do maior para o menor valor.'
                 : `Melhores primeiro (${indicador.maior_melhor ? 'maior' : 'menor'} é melhor).`
             }
             atualizando={ranking.isPlaceholderData}
           >
             {ranking.data ? <TabelaRanking itens={itens} indicador={indicador} compacta /> : <Carregando />}
           </Cartao>
+          <CartaoIndicador indicador={indicador} estimados={estimados} />
         </div>
       </div>
 
       {indicador.categoria === 'educacao' && ranking.data && (
         <AnaliseRiqueza filtros={filtros} indicadores={indicadores} ranking={itens} />
       )}
-    </div>
+    </Pagina>
   )
 }

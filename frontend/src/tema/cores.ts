@@ -1,6 +1,7 @@
 // Cores dos gráficos (o ECharts precisa do hex; o resto da interface usa as variáveis de src/index.css).
-// Paleta de referência validada para daltonismo: uma cor por série, em ordem fixa; a escala do mapa usa um
-// só tom (azul), do claro ao escuro.
+// Paletas validadas para daltonismo (validate_palette.js do skill de dataviz), nos dois modos: uma cor por série,
+// em ordem fixa, com o índigo da identidade visual primeiro; a escala do mapa usa um só tom (índigo), gerada em
+// OKLCH com passos iguais de luminosidade, e o tom mais fraco ainda se separa da superfície.
 
 import { useSyncExternalStore } from 'react'
 
@@ -19,31 +20,33 @@ export interface Cores {
   contexto: string
 }
 
-const AZUL = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e']
+// do claro ao escuro; cada modo tem a sua, porque a ponta perto da superfície muda
+const INDIGO_CLARO = ['#9aa6fe', '#7e88fe', '#686eee', '#5456d4', '#423ebb', '#3123a2', '#230286']
+const INDIGO_ESCURO = ['#dee3ff', '#c1caff', '#a5b1ff', '#8b96ff', '#737afc', '#6064e4', '#4e4ecc']
 
 const CLARO: Cores = {
   superficie: '#ffffff',
-  texto: '#191919',
-  texto2: '#5f6368',
-  grade: '#e7e7e7',
-  eixo: '#c2c2c2',
-  semDado: '#e7e7e7',
-  series: ['#257de0', '#f47230', '#00b894'],
-  escala: AZUL,
-  contexto: '#c2c2c2',
+  texto: '#1b1b2f',
+  texto2: '#5c6078',
+  grade: '#e8e9f2',
+  eixo: '#c3c5d6',
+  semDado: '#e8e9f2',
+  series: ['#4f46e5', '#f47230', '#00b894'],
+  escala: INDIGO_CLARO,
+  contexto: '#c3c5d6',
 }
 
 // No escuro, "mais" é mais claro: a escala inverte, para que o menor valor se aproxime da superfície.
 const ESCURO: Cores = {
-  superficie: '#191919',
-  texto: '#efefef',
-  texto2: '#a3a3a3',
-  grade: '#303030',
-  eixo: '#474747',
-  semDado: '#303030',
-  series: ['#338ced', '#e76624', '#00a888'],
-  escala: [...AZUL].reverse(),
-  contexto: '#5a5a5a',
+  superficie: '#161d33',
+  texto: '#eef0f8',
+  texto2: '#a3a9c2',
+  grade: '#262f4d',
+  eixo: '#3a4466',
+  semDado: '#262f4d',
+  series: ['#818cf8', '#e76624', '#00a888'],
+  escala: [...INDIGO_ESCURO].reverse(),
+  contexto: '#4a5375',
 }
 
 const consultaEscuro = () => window.matchMedia('(prefers-color-scheme: dark)')

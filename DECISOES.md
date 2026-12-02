@@ -190,10 +190,12 @@ Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/
   com dados (`resolverFiltros`) é uma função pura, testada à parte. Quando a URL pede algo que não existe,
   ela cai no padrão (IDEB, anos iniciais, rede pública, último ano), em vez de mostrar uma tela vazia.
 - **Cores com função.**
-  - O mapa usa um só tom (azul), do claro ao escuro: é magnitude, e não categoria.
+  - O mapa usa um só tom (índigo), do claro ao escuro: é magnitude, e não categoria. A escala foi gerada em
+    OKLCH com passos iguais de luminosidade, uma para cada modo.
   - A dispersão usa a forma "ênfase": o grupo em destaque em cor, os demais em cinza.
   - A série temporal tem no máximo 3 linhas, com legenda e o nome no fim de cada linha.
-  - A paleta foi validada para daltonismo nos modos claro e escuro.
+  - A paleta foi validada para daltonismo nos modos claro e escuro (separação entre cores vizinhas, contraste
+    com o fundo e, no mapa, luminosidade crescente com passos visíveis).
   - No escuro, a escala do mapa inverte: o maior valor fica mais claro.
 - **Malha simplificada uma vez** (`frontend/scripts/preparar-malha.mjs`): as coordenadas são arredondadas em
   3 casas (~100 m) e o arquivo cai de 223 KB para 184 KB. Fernando de Noronha, a ~350 km da costa, é deslocado
@@ -202,6 +204,18 @@ Rotas e exemplos no [README](README.md#api); documentação interativa em `/api/
   até os dados novos chegarem (`placeholderData` do TanStack Query).
 - **ECharts em pacote separado** (só os módulos usados). O código do app tem 36 KB, e o ECharts fica no cache
   do navegador entre versões.
+- **Visual de painel de BI**, seguindo os exemplos indicados no desafio:
+  - uma faixa índigo escura no topo, com o título, as abas e os filtros, e os cartões de KPI "subindo" sobre
+    ela;
+  - o número que mais importa em destaque: a média de PE no ano, em tamanho grande, com a variação desde a
+    edição anterior ("▲ +0,6 desde 2023 · melhora") e a tendência da série. A cor de melhora/piora vem sempre
+    com seta e palavra, e depende do indicador (no abandono, cair é melhorar); população e PIB, que não têm
+    lado bom, mostram só a direção;
+  - KPIs secundários (melhor e pior município) com rótulo, número, divisória e o detalhe embaixo;
+  - uma cor dominante (índigo) nos gráficos, e barras de proporção no ranking;
+  - no modo escuro, azul-marinho em vez de preto.
+
+  O conteúdo e as regras de cor (uma cor por função, paleta validada) não mudaram: só a identidade visual.
 
 ## 9. Execução, automação e CI
 

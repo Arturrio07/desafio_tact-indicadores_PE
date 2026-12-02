@@ -115,7 +115,7 @@ export function GraficoDispersao(props: Props) {
   return (
     <Grafico
       opcao={opcao}
-      altura={380}
+      altura={310}
       descricao={`Dispersão de ${indicadorY.nome} contra ${indicadorX.nome} nos municípios de Pernambuco.`}
       aoClicar={aoClicar}
     />

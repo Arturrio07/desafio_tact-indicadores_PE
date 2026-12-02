@@ -101,7 +101,7 @@ export function MapaCoropletico({ malha, itens, indicador, nomes, aoClicarMunici
   return (
     <Grafico
       opcao={opcao}
-      altura={340}
+      altura={290}
       descricao={`Mapa de ${indicador.nome} por município de Pernambuco. Os valores estão na tabela de ranking.`}
       aoClicar={aoClicar}
     />

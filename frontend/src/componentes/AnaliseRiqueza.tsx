@@ -35,21 +35,21 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
   // sem PIB carregado (carga em andamento ou download do IBGE que falhou), a consulta nem é feita
   if (anoPib === null) {
     return (
-      <Cartao titulo={titulo}>
+      <Cartao className="h-full" titulo={titulo}>
         <SemDados texto="O PIB per capita ainda não foi carregado; a comparação aparece quando ele chegar." />
       </Cartao>
     )
   }
   if (rankingPib.isPending) {
     return (
-      <Cartao titulo={titulo}>
+      <Cartao className="h-full" titulo={titulo}>
         <Carregando altura={380} />
       </Cartao>
     )
   }
   if (rankingPib.isError) {
     return (
-      <Cartao titulo={titulo}>
+      <Cartao className="h-full" titulo={titulo}>
         <Falha erro={rankingPib.error} />
       </Cartao>
     )
@@ -62,7 +62,7 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
   })
   if (pares.length < 3) {
     return (
-      <Cartao titulo={titulo}>
+      <Cartao className="h-full" titulo={titulo}>
         <SemDados />
       </Cartao>
     )
@@ -90,14 +90,15 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
 
   return (
     <Cartao
+      className="h-full"
       titulo={titulo}
       subtitulo={`${indicador.nome} em ${filtros.ano}; PIB per capita de ${anoPib}${
         anoPib !== filtros.ano ? ', o último publicado até esse ano' : ''
       }. Clique num ponto para abrir o município.`}
       atualizando={rankingPib.isPlaceholderData}
     >
-      {/* gráfico à esquerda; a leitura dos números ao lado, na mesma altura */}
-      <div className="grid gap-5 lg:grid-cols-3">
+      {/* gráfico (com a ressalva embaixo) à esquerda; a leitura dos números ao lado, na mesma altura */}
+      <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <GraficoDispersao
             pontos={pontos}
@@ -108,9 +109,14 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
             rotuloDestaque="Fazem mais com menos"
             aoClicarMunicipio={(codigo) => navegar(`/municipios/${codigo}`)}
           />
+          <p className="mt-1 text-xs text-texto-2">
+            PIB per capita mede a produção do município, não a renda das famílias: polos industriais (Ipojuca,
+            Goiana) aparecem muito à direita sem que a população seja mais rica. Por isso a correlação usada é
+            a de Spearman, que compara posições e não se deixa levar por esses extremos.
+          </p>
         </div>
 
-        <div className="space-y-3 text-sm">
+        <div className="space-y-3 text-[13px]">
           <div className="rounded-lg bg-destaque-suave p-3">
             <p className="text-xs font-medium text-destaque">Correlação de Spearman</p>
             <p className="mt-1">
@@ -142,12 +148,6 @@ export function AnaliseRiqueza({ filtros, indicadores, ranking }: Props) {
               </>
             )}
           </div>
-
-          <p className="text-xs text-texto-2">
-            PIB per capita mede a produção do município, não a renda das famílias: polos industriais (Ipojuca,
-            Goiana) aparecem muito à direita sem que a população seja mais rica. Por isso a correlação usada é
-            a de Spearman, que compara posições e não se deixa levar por esses extremos.
-          </p>
         </div>
       </div>
     </Cartao>

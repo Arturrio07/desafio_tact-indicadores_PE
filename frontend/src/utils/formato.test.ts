@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { descreverRecorte, escaparHtml, formatarValor, nomeNaFrase, normalizarBusca } from './formato'
+import {
+  descreverRecorte,
+  escaparHtml,
+  formatarDiferenca,
+  formatarValor,
+  nomeNaFrase,
+  normalizarBusca,
+} from './formato'
 
 describe('formatarValor', () => {
   it('usa vírgula decimal e as casas do catálogo', () => {
@@ -41,5 +48,14 @@ describe('nomeNaFrase', () => {
   it('põe a inicial em minúscula, mas mantém siglas', () => {
     expect(nomeNaFrase('Taxa de abandono')).toBe('taxa de abandono')
     expect(nomeNaFrase('IDEB observado')).toBe('IDEB observado')
+  })
+})
+
+describe('formatarDiferenca', () => {
+  it('mostra o sinal e, em percentuais, pontos percentuais', () => {
+    expect(formatarDiferenca(0.6, { unidade: 'índice', casas_decimais: 1 })).toBe('+0,6')
+    expect(formatarDiferenca(-1.24, { unidade: '%', casas_decimais: 1 })).toBe('−1,2 p.p.')
+    expect(formatarDiferenca(850, { unidade: 'R$', casas_decimais: 2 })).toBe('+R$ 850,00')
+    expect(formatarDiferenca(0, { unidade: 'índice', casas_decimais: 1 })).toBe('0,0')
   })
 })

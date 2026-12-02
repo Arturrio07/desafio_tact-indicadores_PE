@@ -6,10 +6,11 @@ import { Link, useParams } from 'react-router'
 import { useAgregados, useIndicadores, useMunicipio, useSerie } from '../api/consultas'
 import type { Agregado, Indicador, MunicipioDetalhe, ValorRecente } from '../api/tipos'
 import { BarraFiltros } from '../componentes/BarraFiltros'
-import { Cartao, SeloEstimado } from '../componentes/Cartao'
+import { Caixa, Cartao, SeloEstimado } from '../componentes/Cartao'
 import { CartaoIndicador } from '../componentes/CartaoIndicador'
 import { Carregando, Falha, SemDados } from '../componentes/Estado'
 import { GraficoSerie, type SerieTemporal } from '../componentes/graficos/GraficoSerie'
+import { Pagina } from '../componentes/Pagina'
 import { type Filtros, recorteDe, useFiltrosDaUrl } from '../filtros'
 import { descreverRecorte, formatarValor } from '../utils/formato'
 
@@ -19,9 +20,17 @@ export function Municipio() {
   const indicadores = useIndicadores()
   const { filtros, alterar } = useFiltrosDaUrl(indicadores.data)
 
-  if (municipio.isPending || indicadores.isPending) return <Carregando altura={400} />
-  if (municipio.isError) return <Falha erro={municipio.error} />
-  if (indicadores.isError) return <Falha erro={indicadores.error} />
+  if (!municipio.isSuccess || !indicadores.isSuccess) {
+    return (
+      <Pagina titulo="Município" antes={<Voltar />}>
+        <Caixa>
+          {(municipio.isPending || indicadores.isPending) && <Carregando altura={400} />}
+          {municipio.isError && <Falha erro={municipio.error} />}
+          {indicadores.isError && <Falha erro={indicadores.error} />}
+        </Caixa>
+      </Pagina>
+    )
+  }
 
   const dados = municipio.data
   // população e PIB per capita (sem recorte) ficam no cabeçalho; os de educação, na tabela de resumo
@@ -29,41 +38,37 @@ export function Municipio() {
   const educacao = indicadores.data.filter((i) => i.categoria === 'educacao')
 
   return (
-    <div className="space-y-5">
-      <div>
-        <Link to="/" className="text-sm text-texto-2 hover:text-destaque">
-          ← Painel
-        </Link>
-        <h1 className="mt-1 text-2xl font-semibold">{dados.nome}</h1>
-        <p className="mt-1 text-sm text-texto-2">
-          {dados.mesorregiao.nome} · microrregião {dados.microrregiao.nome} · código IBGE {dados.codigo_ibge}
-        </p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          {dados.area_km2 !== null && (
-            <DadoGeral rotulo="Área" valor={`${dados.area_km2.toLocaleString('pt-BR')} km²`} />
-          )}
-          {gerais.map((indicador) => {
-            const valor = dados.ultimos_valores.find((v) => v.indicador === indicador.codigo)
-            if (!valor) return null
-            return (
-              <DadoGeral
-                key={indicador.codigo}
-                rotulo={`${indicador.nome} (${valor.ano})`}
-                valor={formatarValor(valor.valor, indicador)}
-                estimado={valor.estimado}
-                aoClicar={() => alterar({ indicador: indicador.codigo })}
-              />
-            )
-          })}
-        </div>
+    <Pagina
+      titulo={dados.nome}
+      antes={<Voltar />}
+      subtitulo={`${dados.mesorregiao.nome} · microrregião ${dados.microrregiao.nome} · código IBGE ${dados.codigo_ibge}`}
+      controles={
+        filtros && (
+          <BarraFiltros indicadores={indicadores.data} filtros={filtros} alterar={alterar} comAno={false} />
+        )
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        {dados.area_km2 !== null && (
+          <DadoGeral rotulo="Área" valor={`${dados.area_km2.toLocaleString('pt-BR')} km²`} />
+        )}
+        {gerais.map((indicador) => {
+          const valor = dados.ultimos_valores.find((v) => v.indicador === indicador.codigo)
+          if (!valor) return null
+          return (
+            <DadoGeral
+              key={indicador.codigo}
+              rotulo={`${indicador.nome} (${valor.ano})`}
+              valor={formatarValor(valor.valor, indicador)}
+              estimado={valor.estimado}
+              aoClicar={() => alterar({ indicador: indicador.codigo })}
+            />
+          )
+        })}
       </div>
 
-      {filtros && (
-        <BarraFiltros indicadores={indicadores.data} filtros={filtros} alterar={alterar} comAno={false} />
-      )}
-
       {filtros ? (
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <Evolucao municipio={dados} filtros={filtros} />
           </div>
@@ -84,7 +89,15 @@ export function Municipio() {
           aoEscolher={(codigo) => alterar({ indicador: codigo })}
         />
       </Cartao>
-    </div>
+    </Pagina>
+  )
+}
+
+function Voltar() {
+  return (
+    <Link to="/" className="mb-1 inline-block text-sm text-faixa-texto-2 hover:text-faixa-texto">
+      ← Painel
+    </Link>
   )
 }
 
@@ -224,15 +237,16 @@ interface PropsDadoGeral {
   aoClicar?: () => void
 }
 
+/** Dado geral como KPI: rótulo e número grande, no mesmo formato dos destaques do painel. */
 function DadoGeral({ rotulo, valor, estimado, aoClicar }: PropsDadoGeral) {
   const conteudo = (
     <>
-      <span className="block text-xs text-texto-2">{rotulo}</span>
-      <span className="font-semibold">{valor}</span>
+      <span className="block text-sm text-texto-2">{rotulo}</span>
+      <span className="numeros-tabulares inline-block text-2xl font-semibold text-numero">{valor}</span>
       {estimado && <SeloEstimado />}
     </>
   )
-  const classe = 'rounded-lg border border-borda bg-superficie px-3 py-2 text-left text-sm'
+  const classe = 'rounded-xl border border-borda bg-superficie p-4 text-left shadow-cartao'
   if (!aoClicar) return <div className={classe}>{conteudo}</div>
   return (
     <button onClick={aoClicar} className={`${classe} hover:border-destaque`}>

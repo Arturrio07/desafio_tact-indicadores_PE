@@ -1,4 +1,5 @@
-// Moldura de todas as páginas: cabeçalho com navegação e busca, conteúdo e rodapé com as fontes.
+// Moldura de todas as páginas: cabeçalho escuro com a marca, as abas e a busca, o conteúdo (cada página monta
+// a sua faixa com `Pagina`, que continua este cabeçalho) e o rodapé com as fontes.
 
 import { NavLink, Outlet } from 'react-router'
 
@@ -7,13 +8,16 @@ import { BuscaMunicipio } from './BuscaMunicipio'
 export function Layout() {
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b border-borda bg-superficie">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
-          <NavLink to="/" className="flex items-center gap-2">
+      <header className="bg-faixa text-faixa-texto">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-2 sm:px-6">
+          <NavLink to="/" className="flex items-center gap-2.5">
             <Logo />
-            <span className="font-semibold">Indicadores PE</span>
+            <span className="leading-tight">
+              <span className="block font-semibold">Indicadores PE</span>
+              <span className="block text-xs text-faixa-texto-2">Educação e economia dos municípios</span>
+            </span>
           </NavLink>
-          <nav className="flex gap-1 text-sm">
+          <nav className="flex gap-4 self-stretch text-sm">
             <ItemMenu para="/">Painel</ItemMenu>
             <ItemMenu para="/metodologia">Metodologia</ItemMenu>
           </nav>
@@ -23,7 +27,7 @@ export function Layout() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+      <main className="flex-1">
         <Outlet />
       </main>
 
@@ -40,8 +44,9 @@ function ItemMenu({ para, children }: { para: string; children: string }) {
     <NavLink
       to={para}
       end
+      // aba sublinhada, como nos painéis de BI
       className={({ isActive }) =>
-        `rounded-md px-3 py-1.5 ${isActive ? 'bg-destaque-suave font-medium text-destaque' : 'text-texto-2 hover:text-texto'}`
+        `flex items-center border-b-2 px-1 ${isActive ? 'border-faixa-texto font-medium text-faixa-texto' : 'border-transparent text-faixa-texto-2 hover:text-faixa-texto'}`
       }
     >
       {children}
@@ -51,7 +56,13 @@ function ItemMenu({ para, children }: { para: string; children: string }) {
 
 function Logo() {
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden className="text-destaque">
+    <svg
+      width="30"
+      height="30"
+      viewBox="0 0 24 24"
+      aria-hidden
+      className="rounded-lg bg-white/10 p-1 text-[#a5b1ff]"
+    >
       <rect x="3" y="12" width="4" height="9" rx="1" fill="currentColor" opacity="0.45" />
       <rect x="10" y="7" width="4" height="14" rx="1" fill="currentColor" opacity="0.7" />
       <rect x="17" y="3" width="4" height="18" rx="1" fill="currentColor" />

@@ -3,32 +3,56 @@
 /*
  * Cores do dashboard. Os valores ficam só aqui (CSS) e em src/tema/cores.ts (gráficos do ECharts, que
  * precisam do hex). O modo escuro segue o sistema operacional.
+ *
+ * Visual de painel de BI: uma faixa índigo escura no topo (título, abas e filtros), com os cartões brancos
+ * "subindo" sobre ela; no escuro, tudo em azul-marinho.
  */
 :root {
   color-scheme: light;
-  --pagina: #e2e7ee;
+  --pagina: #e4e6f1;
   --superficie: #ffffff;
-  --texto: #191919;
-  --texto-2: #5f6368;
-  --borda: rgba(11, 11, 11, 0.1);
-  --destaque: #1b64be;
-  --destaque-suave: #e8f1fc;
+  --texto: #1b1b2f;
+  --texto-2: #5c6078;
+  --borda: rgba(30, 27, 75, 0.1);
+  --destaque: #4f46e5;
+  --destaque-suave: #eceeff;
+  --numero: #1e1b4b;
+  --faixa: #1e1b4b;
+  --faixa-fim: #312e81;
+  --faixa-texto: #ffffff;
+  --faixa-texto-2: #c7cbf5;
   --aviso: #8a5a00;
   --aviso-fundo: #fff6df;
+  /* melhora/piora: sempre com seta e palavra, nunca só a cor */
+  --bom: #0f7b3f;
+  --bom-fundo: #e3f5ea;
+  --ruim: #b42318;
+  --ruim-fundo: #fde8e6;
+  --sombra: 0 1px 2px rgba(30, 27, 75, 0.06), 0 6px 20px rgba(30, 27, 75, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --pagina: #0b0b0b;
-    --superficie: #191919;
-    --texto: #efefef;
-    --texto-2: #a3a3a3;
-    --borda: rgba(255, 255, 255, 0.1);
-    --destaque: #6aabf1;
-    --destaque-suave: #16273d;
+    --pagina: #0b1020;
+    --superficie: #161d33;
+    --texto: #eef0f8;
+    --texto-2: #a3a9c2;
+    --borda: rgba(255, 255, 255, 0.08);
+    --destaque: #a5b1ff;
+    --destaque-suave: #252c55;
+    --numero: #c1caff;
+    --faixa: #0f1630;
+    --faixa-fim: #121a38;
+    --faixa-texto: #ffffff;
+    --faixa-texto-2: #a3a9c2;
     --aviso: #f2c25b;
     --aviso-fundo: #2b2310;
+    --bom: #5ee08f;
+    --bom-fundo: #11301f;
+    --ruim: #ff8a80;
+    --ruim-fundo: #3a1a1d;
+    --sombra: 0 1px 2px rgba(0, 0, 0, 0.3);
   }
 }
 
@@ -42,6 +66,16 @@
   --color-destaque-suave: var(--destaque-suave);
   --color-aviso: var(--aviso);
   --color-aviso-fundo: var(--aviso-fundo);
+  --color-numero: var(--numero);
+  --color-bom: var(--bom);
+  --color-bom-fundo: var(--bom-fundo);
+  --color-ruim: var(--ruim);
+  --color-ruim-fundo: var(--ruim-fundo);
+  --color-faixa: var(--faixa);
+  --color-faixa-fim: var(--faixa-fim);
+  --color-faixa-texto: var(--faixa-texto);
+  --color-faixa-texto-2: var(--faixa-texto-2);
+  --shadow-cartao: var(--sombra);
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 

@@ -83,7 +83,7 @@ export function GraficoSerie({ series, indicador }: Props) {
   return (
     <Grafico
       opcao={opcao}
-      altura={340}
+      altura={290}
       descricao={`Evolução de ${indicador.nome}: ${series.map((s) => s.nome).join(', ')}.`}
     />
   )

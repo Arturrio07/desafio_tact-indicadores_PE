@@ -66,3 +66,18 @@ export function nomeNaFrase(nome: string): string {
   const comecaComSigla = /^\p{Lu}{2}/u.test(nome)
   return comecaComSigla ? nome : nome.charAt(0).toLowerCase() + nome.slice(1)
 }
+
+/**
+ * Diferença entre dois valores, com sinal: "+0,6", "−1,2 p.p.", "+R$ 850,00". Em percentuais, a diferença é em
+ * pontos percentuais (de 10% para 12% são +2 p.p., não +2%).
+ */
+export function formatarDiferenca(diferenca: number, indicador: FormatoDoIndicador): string {
+  const sinal = diferenca > 0 ? '+' : diferenca < 0 ? '−' : ''
+  const numero = Math.abs(diferenca).toLocaleString('pt-BR', {
+    minimumFractionDigits: indicador.casas_decimais,
+    maximumFractionDigits: indicador.casas_decimais,
+  })
+  if (indicador.unidade === '%') return `${sinal}${numero} p.p.`
+  if (indicador.unidade === 'R$') return `${sinal}R$ ${numero}`
+  return `${sinal}${numero}`
+}

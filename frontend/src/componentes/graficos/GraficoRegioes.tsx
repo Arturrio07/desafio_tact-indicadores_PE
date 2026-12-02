@@ -13,7 +13,12 @@ interface Props {
   indicador: Indicador
 }
 
-const ALTURA_BARRA = 40
+const ALTURA_BARRA = 30
+
+/** Nome curto para o eixo, que fica estreito ao lado do ranking; o nome completo aparece no tooltip. */
+function nomeCurto(nome: string): string {
+  return nome.replace(' Pernambucano', '').replace(' Pernambucana', '').replace(' de Recife', '')
+}
 
 export function GraficoRegioes({ regioes, indicador }: Props) {
   const cores = useCores()
@@ -25,7 +30,8 @@ export function GraficoRegioes({ regioes, indicador }: Props) {
     const media = indicador.agregacao === 'MEDIA'
 
     return {
-      grid: { left: 8, right: 72, top: 8, bottom: 8, containLabel: true },
+      // à direita, espaço para o valor escrito na ponta da barra (as somas da população são números longos)
+      grid: { left: 8, right: media ? 40 : 80, top: 8, bottom: 8, containLabel: true },
       tooltip: {
         ...tooltipBase(cores),
         trigger: 'item',
@@ -46,14 +52,14 @@ export function GraficoRegioes({ regioes, indicador }: Props) {
       xAxis: { ...eixoValores(cores, formatar), axisLabel: { show: false } },
       yAxis: {
         type: 'category',
-        data: ordenadas.map((r) => r.nome.replace(' Pernambucano', '').replace(' Pernambucana', '')),
+        data: ordenadas.map((r) => nomeCurto(r.nome)),
         ...eixoCategorias(cores),
       },
       series: [
         {
           type: 'bar',
           data: ordenadas.map((r) => r.valor),
-          barMaxWidth: 22,
+          barMaxWidth: 26,
           itemStyle: { color: cores.series[0], borderRadius: [0, 4, 4, 0] },
           emphasis: { itemStyle: { opacity: 0.85 } },
           label: {

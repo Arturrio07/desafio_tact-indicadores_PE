@@ -58,3 +58,34 @@ export function mediana(valores: number[]): number {
   const meio = Math.floor(ordenados.length / 2)
   return ordenados.length % 2 ? ordenados[meio] : (ordenados[meio - 1] + ordenados[meio]) / 2
 }
+
+export interface Comparacao {
+  anoAnterior: number
+  valorAnterior: number
+  diferenca: number
+  /** se a mudança é boa ou ruim depende do indicador (no abandono, subir é piorar); "neutro" quando não há lado bom */
+  sentido: 'melhora' | 'piora' | 'estavel' | 'neutro'
+}
+
+/**
+ * Compara o valor de um ano com o do ano anterior mais próximo que tem dado na série (no IDEB, bienal, é a
+ * edição anterior). Devolve null se não houver ano anterior.
+ */
+export function compararComAnterior(
+  serie: { ano: number; valor: number }[],
+  ano: number,
+  maiorMelhor: boolean | null,
+): Comparacao | null {
+  const atual = serie.find((p) => p.ano === ano)
+  const anteriores = serie.filter((p) => p.ano < ano)
+  if (!atual || anteriores.length === 0) return null
+  const anterior = anteriores.reduce((a, b) => (b.ano > a.ano ? b : a))
+  const diferenca = atual.valor - anterior.valor
+
+  let sentido: Comparacao['sentido'] = 'neutro'
+  if (maiorMelhor !== null) {
+    if (diferenca === 0) sentido = 'estavel'
+    else sentido = diferenca > 0 === maiorMelhor ? 'melhora' : 'piora'
+  }
+  return { anoAnterior: anterior.ano, valorAnterior: anterior.valor, diferenca, sentido }
+}

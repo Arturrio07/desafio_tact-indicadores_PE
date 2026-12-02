@@ -1,6 +1,8 @@
 import { createBrowserRouter, Link, RouterProvider } from 'react-router'
 
+import { Caixa } from './componentes/Cartao'
 import { Layout } from './componentes/Layout'
+import { Pagina } from './componentes/Pagina'
 import { Metodologia } from './paginas/Metodologia'
 import { Municipio } from './paginas/Municipio'
 import { Painel } from './paginas/Painel'
@@ -23,11 +25,12 @@ export function App() {
 
 function PaginaInexistente() {
   return (
-    <div className="py-16 text-center">
-      <p className="text-lg font-semibold">Página não encontrada</p>
-      <Link to="/" className="mt-2 inline-block text-sm text-destaque hover:underline">
-        Voltar ao painel
-      </Link>
-    </div>
+    <Pagina titulo="Página não encontrada">
+      <Caixa>
+        <Link to="/" className="text-sm text-destaque hover:underline">
+          Voltar ao painel
+        </Link>
+      </Caixa>
+    </Pagina>
   )
 }
